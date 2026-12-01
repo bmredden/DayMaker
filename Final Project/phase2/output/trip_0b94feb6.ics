@@ -1,0 +1,31 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//DayTripPlanner//EN
+BEGIN:VEVENT
+UID:c496fab0-c49f-4d26-a570-176c8b1555be@daytripplanner
+DTSTAMP:20261201T231302Z
+DTSTART:20261205T180000
+DTEND:20261205T200000
+SUMMARY:Covey Center for the Arts
+LOCATION:Provo\, UT
+DESCRIPTION:Downtown Provo arts center with local plays and comedy and art galleries.
+END:VEVENT
+BEGIN:VEVENT
+UID:478fbfa9-0a79-4c46-92f4-577097fdd4e7@daytripplanner
+DTSTAMP:20261201T231302Z
+DTSTART:20261205T201200
+DTEND:20261205T214200
+SUMMARY:BYU Museum of Art
+LOCATION:Provo\, UT
+DESCRIPTION:Free art museum on the BYU campus with rotating exhibitions and a permanent collection.
+END:VEVENT
+BEGIN:VEVENT
+UID:0a745a20-9762-4b13-9e40-cd69967a52d1@daytripplanner
+DTSTAMP:20261201T231302Z
+DTSTART:20261205T221600
+DTEND:20261205T233100
+SUMMARY:Sundance Foundry Grill
+LOCATION:Sundance\, UT
+DESCRIPTION:Mountain lodge restaurant with a wood-fired oven and big views of Mount Timpanogos.
+END:VEVENT
+END:VCALENDAR

@@ -1,0 +1,16 @@
+scenario,top_results,constraints_ok,hit@3,precision@5,latency_ms
+"Waterfalls, easy nature walk (July)",Bridal Veil Falls; Battle Creek Falls; Stewart Falls Trail; Provo River Parkway; Cascade Springs,yes,True,1.0,11595
+"Rainy day with kids, under $30 (Dec)",Trafalga Fun Center; Museum of Ancient Life; Monte L. Bean Life Science Museum; BYU Museum of Paleontology; Momentum Climbing Lehi,yes,True,0.8,99
+Date night evening (Dec),Hale Center Theater Orem; Covey Center for the Arts; SCERA Center for the Arts; Ashton Gardens; Bridal Veil Falls,yes,True,1.0,68
+Date night dinner (Dec),Tree Room at Sundance; Sundance Foundry Grill; Pizzeria Seven Twelve; Bombay House; Black Sheep Cafe,yes,True,1.0,89
+Adventure and thrills (July),Sundance Zip Tour; Seven Peaks Water Park; Momentum Climbing Lehi; Homestead Crater; Timpanogos Cave National Monument,yes,True,0.8,35
+Winter snow activities (Jan),Sundance Nature Trails Snowshoe Tour; Sundance Skiing; Peaks Ice Arena; Heber Valley Railroad; Rock Canyon Park,yes,True,1.0,32
+"Free things near downtown, $0 budget (Mar)",Downtown Provo Center Street; Provo City Center Temple Grounds; BYU Museum of Art; Provo River Parkway; The Shops at Riverwoods,yes,True,0.8,31
+Dinosaurs and science (Mar),Museum of Ancient Life; BYU Museum of Paleontology; Monte L. Bean Life Science Museum; BYU Museum of Art; Peaks Ice Arena,yes,True,1.0,30
+Fall colors drive (Oct),Alpine Loop Scenic Byway; Provo Canyon Scenic Drive; Bridal Veil Falls; Stewart Falls Trail; Battle Creek Falls,yes,True,1.0,32
+Warm water to relax in winter (Dec),Homestead Crater; Utah Lake State Park; Battle Creek Falls; Trafalga Fun Center; Sundance Skiing,yes,True,1.0,30
+Lake sunset and paddleboarding (July),Utah Lake State Park; Deer Creek Reservoir; Y Mountain Trail; Homestead Crater; Trafalga Fun Center,yes,True,1.0,31
+Hard hike to a summit (Aug),Mount Timpanogos Summit Hike; Y Mountain Trail; Stewart Falls Trail; Battle Creek Falls; Momentum Climbing Lehi,yes,True,1.0,35
+Quick Mexican lunch,Cafe Rio; Kneaders Bakery; Hruska's Kolaches; Station 22 Cafe; Black Sheep Cafe,yes,True,1.0,46
+Breakfast before a hike,Hruska's Kolaches; Kneaders Bakery; Waffle Love; Cafe Rio; Sundance Foundry Grill,yes,True,0.75,55
+Sunday museums (should return none: museums closed Sunday),Peaks Ice Arena; Momentum Climbing Lehi; Homestead Crater,yes,n/a,n/a,27

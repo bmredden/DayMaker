@@ -1,0 +1,103 @@
+# DayMaker Phase 1: Place Search
+
+Phase 1 is the non-agentic part of DayMaker. A hotel concierge (or the guest) enters an area, date, time window, budget, vibe and food preference, and gets back ranked activities and food stops that are actually open and affordable. No LLM is used. Phase 2 calls this as a tool.
+
+## Setup
+
+```
+pip install -r requirements.txt
+python search.py --rebuild      # builds the ChromaDB index (first run downloads all-MiniLM-L6-v2)
+```
+
+## Try it
+
+```
+python demo.py --vibe "relaxing outdoors with waterfalls" --date 2026-12-12
+python demo.py --vibe "rainy day with kids" --date 2026-12-12 --indoor --kids --budget 20
+python demo.py --vibe "date night" --date 2026-12-11 --start 17:00 --end 22:00 --food-pref "romantic dinner"
+python demo.py --vibe "adventure" --date 2027-07-10 --json     # raw output Phase 2 sees
+```
+
+## Evaluate
+
+```
+python eval.py
+```
+
+Runs 15 test scenarios and saves `eval_results.csv`. Use the numbers on the success metrics slide.
+
+| Metric | What it checks | Target |
+|---|---|---|
+| Constraint pass | Every result is open that day and season, fits the time window and budget, and matches indoor/kids | 100% |
+| Hit@3 | At least one place a local would expect is in the top 3 | 90%+ |
+| Precision@5 | Share of the top 5 that are expected places | 0.75+ |
+| Latency | Time per search | Under 1 second |
+
+**Run this on your own machine before using the numbers.** It was tested in a sandbox that couldn't download the embedding model, so it ran on the offline fallback and scored 15/15 constraints, 14/14 hit@3 and 0.93 precision@5. With the real model the semantic scores will change, so rerun it and use those results.
+
+## How it works
+
+1. **Hard filters** drop anything that can't work: closed that weekday, closed for the season (e.g. Timpanogos Cave in winter), over budget, outside the area, or not enough time between opening hours and the guest's window. The output counts what was dropped and why, which is good for the demo.
+2. **Hybrid ranking** on what's left:
+   - Semantic score from ChromaDB using all-MiniLM-L6-v2, the same setup as Lab 1 (70%)
+   - Keyword score from BM25 on the name, tags and description (30%)
+3. Activities and food are ranked separately. Food is ranked against `food_pref` if it's given, otherwise against the vibe.
+
+**Why this design (for the architecture slide)**
+- **No LLM in Phase 1.** Filtering by hours and budget is right-or-wrong logic, so code handles it reliably and fast. An LLM could recommend a place that's closed.
+- **Hybrid over pure semantic.** Semantic search handles "something chill" while keywords catch exact asks like "mexican" or "zipline." This was the hybrid search idea from Lab 1.
+- **Filters before ranking.** A great match that's closed is useless, so constraints are enforced first, like the metadata filtering in Lab 2.
+
+## Data
+
+`data/places.csv` has 47 places around Provo, Sundance, Provo Canyon, Lehi, Orem and Heber Valley (33 activities, 14 food). The places are real, but **hours, prices and partner flags are mock values** for the proof of concept. Say so in the presentation.
+
+Columns: tags, price per person, indoor, kid friendly, typical duration, open/close times, closed weekdays, closed months, hotel partner, booking required, and lat/lon.
+
+`hotel_partner` marks places the mock hotel has a booking deal with. Phase 2 uses it for mock bookings. It does not affect ranking, so the concierge isn't pushing partners over better fits. That's worth mentioning under guardrails.
+
+## For Phase 2 (Teagan, Dallen, Carson)
+
+Wrap `search_places` as a tool:
+
+```python
+from langchain_core.tools import tool
+from search import search_places
+
+@tool
+def find_places(vibe: str, trip_date: str, start_time: str = "09:00",
+                end_time: str = "18:00", budget: float | None = None,
+                area: str | None = None, indoor_only: bool = False,
+                kids: bool = False, food_pref: str | None = None) -> dict:
+    """Find activities and restaurants that are open on trip_date (YYYY-MM-DD),
+    fit the time window and per-person budget, and match the guest's vibe.
+    Set indoor_only=True when the weather tool shows rain or extreme cold."""
+    return search_places(vibe, trip_date, start_time, end_time, budget, area,
+                         food=True, indoor_only=indoor_only, kids=kids,
+                         food_pref=food_pref)
+```
+
+Each result includes `lat`/`lon`, `duration_min`, `open`/`close`, `booking_required` and `hotel_partner`, which the itinerary, travel time and booking tools need. **Replan on rain** = call it again with `indoor_only=True`.
+
+`miles_from_hotel` is straight-line distance only. Use the maps tool for real drive times.
+
+## For the web app (Bentley)
+
+`search_places(...)` returns a plain dict (see `--json` output), so it can go straight into a FastAPI endpoint or a Streamlit page.
+
+## LangSmith
+
+`search_places` is decorated with `@traceable`, so Phase 1 searches show up in LangSmith once these are set:
+
+```
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=...
+LANGSMITH_PROJECT=daymaker
+```
+
+## Known limits (for next steps)
+
+- Mock data. Production would pull from Google Places or Yelp, plus the hotel's partner list.
+- Distance is straight-line, not drive time.
+- No live availability. Phase 2 handles that with booking checks.
+- Ratings and reviews aren't used in ranking yet.

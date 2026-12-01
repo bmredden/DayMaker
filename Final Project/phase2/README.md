@@ -1,0 +1,72 @@
+# Day Trip Planner — Phase 2
+
+Phase 1 finds candidate activities (location data + keyword/semantic search).
+Phase 2 turns them into a schedule that fits the real day: weather, travel time, hours and budget.
+It asks a human before anything is booked or put on the calendar. It **never buys anything**, and it **replans** when conditions change.
+
+![workflow](phase2_workflow.png)
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+ollama pull qwen3:4b                     # same local model as the labs
+
+python planner.py --area "Provo, UT" --date 2026-12-05 --budget 80 --party 2 \
+                  --vibe "artsy, relaxed, scenic"
+
+# demo the replan action (applied after the plan is booked):
+python planner.py --date 2026-12-05 --simulate rain:13
+python planner.py --date 2026-12-05 --simulate "closed:Black Sheep Cafe"
+
+python test_guardrail.py                 # no-purchase guardrail unit tests
+```
+
+`--auto` auto-approves every human step. Use it for testing only.
+The date must be within about 16 days for a real forecast. Otherwise the weather shows as "unavailable".
+Set `PLANNER_MODEL=anthropic:claude-haiku-4-5` (or another `init_chat_model` string) to swap models.
+LangSmith tracing works the same way as in the labs: put `LANGSMITH_*` in `.env`.
+
+## Phase 2 requirements → where they live
+
+| Requirement | Implementation |
+|---|---|
+| **Human in the loop** | Two layers. (1) `human_review` node: `interrupt()` with approve / revise (free-text feedback, goes back to the planner) / cancel. (2) `HumanInTheLoopMiddleware` on the booking agent pauses on every `mock_book` and `add_itinerary_to_calendar` call: approve / edit (e.g. party size) / reject. |
+| **Web search** | `research` node checks each stop for current hours/closures and shows the top hit at review time. The booking agent also has a `web_search` tool. Uses Tavily if `TAVILY_API_KEY` is set, otherwise DuckDuckGo. Never blocks the plan. |
+| **Calendar w/ link** | `add_itinerary_to_calendar` writes a Google Calendar "add event" link per stop plus an `.ics` file (`output/`). With `GOOGLE_CALENDAR_API=1` and an OAuth `credentials.json`, it also inserts real events through the Google Calendar API and returns their links. |
+| **Weather API** | Open-Meteo hourly forecast (no key). Each stop gets temp, conditions and precip %. Outdoor stops at ≥50% precip are flagged. |
+| **Maps / travel time** | OSRM driving routes between consecutive stops (+5 min parking), falling back to a straight-line estimate. Start times include travel and waiting for the venue to open. |
+| **Replan action** | Three triggers. (1) **Auto:** `validate` finds hard problems → back to `plan` with the issues listed (max 3). (2) **Human:** "revise" at review. (3) **Conditions change after booking:** `check_conditions` re-checks the live forecast (or a `--simulate` rain/closure). If the itinerary breaks, it releases the mock holds, replans, re-asks the human and re-books. |
+| **Guardrail: don't buy anything** | `NoPurchaseGuardrail` middleware runs at tool-execution time, *after* human approval, so even an approved call can't spend money. It blocks tools that aren't on the allowlist (e.g. a hallucinated `purchase_tickets`), payment-like args (`card`, `payment`, `checkout`…) and card numbers. It also checks that every booking result says "No payment taken". The CLI refuses card numbers typed into feedback. |
+| **Mock booking** | `mock_book` creates a `MOCK-XXXXXX` hold with the price clearly marked **not charged**, plus the venue link so the human can pay themselves. It is idempotent, and holds are released on replan. |
+
+## Design choice: the LLM chooses, code checks
+
+Same lesson as the supervisor and middleware labs: soft instructions to a small model aren't reliable, so anything that can be checked is checked in code.
+
+- The **LLM** picks which stops, in what order and for how long (structured output, `Plan` Pydantic model).
+- **Code** does everything checkable: travel times, opening hours, closed days, budget, weather vs. outdoor stops, and invented place names.
+- Failures become concrete issues fed back to the replanner. Stops that fail a hard check (closed or rained out) are **removed from the candidate list in code**. In testing, qwen3:4b repeated the same rained-out waterfall plan 4 times when only told to fix it. Once the waterfall was removed from its list, it replanned correctly.
+- If the day ends more than 3 hours early, code **auto-fills** it with the best remaining Phase 1 candidates that pass every check (marked `[auto-fill]`). The small model also ignored "add another stop" when asked.
+- `ToolCallLimitMiddleware` + idempotent tools stop the booking agent from repeating calls (it booked and calendared 3× before the cap).
+- If structured output fails to parse, a deterministic fallback plan keeps the run alive.
+
+## Plugging in Phase 1
+
+`phase1_adapter.get_candidates()` imports `search_activities()` from a `phase1.py` if one exists. The expected dict schema is documented at the top of `phase1_adapter.py`.
+Until then it uses 15 **sample** Provo-area activities. Their hours and prices are illustrative demo data, not verified.
+
+## Files
+
+| File | What |
+|---|---|
+| `planner.py` | LangGraph workflow, guardrail, booking agent, CLI driver |
+| `tools.py` | Weather, geocode, routing, web search, calendar, mock booking |
+| `phase1_adapter.py` | Phase 1 interface + sample data |
+| `test_guardrail.py` | Deterministic guardrail tests (6/6 passing) |
+
+## Known limitations
+
+- The checkpointer is in-memory, so a "conditions changed" recheck happens once inside the same run, not hours later. A real deployment would use a persistent checkpointer (e.g. SQLite) plus a scheduled job that resumes the thread.
+- The Google Calendar API path is written but untested (it needs OAuth credentials). The links and `.ics` path are tested.
+- DuckDuckGo search is rate-limited and sometimes returns nothing. Set `TAVILY_API_KEY` for reliable results.
