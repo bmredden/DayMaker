@@ -28,6 +28,7 @@ the LLM as concrete issues to fix.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import operator
 import os
@@ -230,12 +231,13 @@ def schedule(state: TripState) -> dict:
     req, loc = state["request"], state["location"]
     banned = set(state.get("banned", []))
     cands = [c for c in state["candidates"] if c["name"] not in banned]
-    cur = hm_to_min(req["start"])
-    prev = (loc["lat"], loc["lon"])
-    stops, unknown, seen = [], [], set()
+    unknown, seen = [], set()
 
-    def visit(c: dict, minutes: int, cur: int, prev: tuple) -> dict:
-        travel, src = T.travel_minutes(prev, (c["lat"], c["lon"]))
+    def visit(c: dict, minutes: int, cur: int, prev: tuple, fast: bool = False) -> dict:
+        if fast:
+            travel, src = T.estimate_minutes(prev, (c["lat"], c["lon"])), "estimate"
+        else:
+            travel, src = T.travel_minutes(prev, (c["lat"], c["lon"]))
         arrive = cur + travel
         start = max(arrive, hm_to_min(c["open"]))
         end = start + max(20, min(int(minutes or c["duration_min"]), 240))
@@ -249,46 +251,107 @@ def schedule(state: TripState) -> dict:
             "closed_days": c.get("closed_days", []), "lat": c["lat"], "lon": c["lon"],
             "travel_min": travel, "travel_src": src, "wait_min": start - arrive,
             "start": min_to_hm(start), "end": min_to_hm(end),
-            "weather": (f"{wx[0][1]['temp_f']}°F, {wx[0][1]['conditions']}, "
+            "weather": ((f"{wx[0][1]['temp_f']}°F, " if wx[0][1].get("temp_f") is not None else "")
+                        + f"{wx[0][1]['conditions']}, "
                         f"{max(w['precip_pct'] for _, w in wx)}% precip") if wx else "n/a",
             "max_precip": max((w["precip_pct"] for _, w in wx), default=0),
             "source": "llm",
         }
 
+    chosen = []
     for p in state["plan"]["stops"]:
         c = find_candidate(p["name"], cands)
         if c is None:
             unknown.append(p["name"])
-            continue
-        if c["name"] in seen:
-            continue
-        seen.add(c["name"])
-        stop = visit(c, p["minutes"], cur, prev)
-        stops.append(stop)
-        cur, prev = hm_to_min(stop["end"]), (c["lat"], c["lon"])
-
-    # Auto-fill: small models are bad at "add another stop", so if the day ends
-    # early, code appends the best remaining Phase 1 candidates (they arrive in
-    # relevance order) that pass every hard check for that time slot.
-    end_of_day = hm_to_min(req["end"])
-    spent = sum(x["cost"] for x in stops) * req["party_size"]
-    for c in cands:
-        if end_of_day - cur <= MAX_EARLY_FINISH or len(stops) >= 5:
-            break
-        if c["name"] in seen:
-            continue
-        if c["category"] == "food" and any(x["category"] == "food" for x in stops) and c["cost"] > 10:
-            continue  # one real meal is enough; cheap treats are fine
-        stop = visit(c, c["duration_min"], cur, prev)
-        ok = (stop["wait_min"] <= MAX_IDLE_WAIT
-              and hm_to_min(stop["end"]) <= min(hm_to_min(c["close"]), end_of_day)
-              and (c["indoor"] or stop["max_precip"] < RAIN_THRESHOLD)
-              and spent + c["cost"] * req["party_size"] <= req["budget"])
-        if ok:
-            stops.append({**stop, "source": "auto-fill"})
+        elif c["name"] not in seen:
             seen.add(c["name"])
-            spent += c["cost"] * req["party_size"]
+            chosen.append((c, p["minutes"], "llm"))
+
+    end_of_day = hm_to_min(req["end"])
+    day_start = hm_to_min(req["start"])
+
+    def simulate(seq, fast=False):
+        cur, prev, out = day_start, (loc["lat"], loc["lon"]), []
+        for c, minutes, src in seq:
+            stop = {**visit(c, minutes, cur, prev, fast), "source": src}
+            out.append(stop)
             cur, prev = hm_to_min(stop["end"]), (c["lat"], c["lon"])
+        return out, cur
+
+    def cost(seq):
+        """(hard violations, idle minutes, travel+meal-time penalty) -- lower is better."""
+        out, cur = simulate(seq, fast=True)
+        viol = sum((hm_to_min(x["end"]) > hm_to_min(x["close"]))
+                   + (x["wait_min"] > MAX_IDLE_WAIT)
+                   + (not x["indoor"] and x["max_precip"] >= RAIN_THRESHOLD) for x in out)
+        viol += cur > end_of_day
+        viol += req["food"] and not any(x["category"] == "food" for x in out)  # model often forgets the meal
+        idle = sum(x["wait_min"] for x in out) + max(0, end_of_day - cur - MAX_EARLY_FINISH)
+        meal_off = sum(1 for x in out if x["category"] == "food" and x["cost"] > 10 and not (
+            11 * 60 <= hm_to_min(x["start"]) <= 14 * 60 or 17 * 60 <= hm_to_min(x["start"]) <= 20 * 60 + 30))
+        return viol, idle, sum(x["travel_min"] for x in out) + 60 * meal_off
+
+    # 1) Ordering is done in code. The LLM picks WHAT; we try every order of its
+    #    picks (<=120 for 5 stops; travel times are cached) and keep the one with the
+    #    fewest hard violations, then least idle time, then least travel. This also
+    #    moves outdoor stops into dry hours when possible.
+    fixed = state.get("fixed_order", False)  # recheck of a booked plan: test it as-is
+    def best_order(seq):
+        if fixed or len(seq) > 6:
+            return seq
+        rank = {c["name"]: i for i, (c, _, _) in enumerate(seq)}
+        return list(min(itertools.permutations(seq), key=lambda o: (
+            cost(list(o)), sum(abs(i - rank[c["name"]]) for i, (c, _, _) in enumerate(o)))))
+
+    chosen = best_order(chosen)
+
+    # 2) Gap filling. Small models are bad at "add another stop", so if the day has
+    #    a long wait (e.g. 5h before an 18:00 show) or ends early, insert the best
+    #    remaining Phase 1 candidates (relevance order) wherever they reduce
+    #    violations/idle time without breaking the budget.
+    def spend(seq):
+        return sum(c["cost"] for c, _, _ in seq) * req["party_size"]
+
+    while not fixed and len(chosen) < 6:
+        base = cost(chosen)
+        if base[:2] == (0, 0):
+            break
+        used = {c["name"] for c, _, _ in chosen}
+        has_meal = any(c["category"] == "food" and c["cost"] > 10 for c, _, _ in chosen)
+        best = None
+        for c in cands:
+            if c["name"] in used or (c["category"] == "food" and c["cost"] > 10 and has_meal):
+                continue
+            if c["cost"] and spend(chosen) + c["cost"] * req["party_size"] > req["budget"]:
+                continue  # free places can always fill a gap
+            for i in range(len(chosen) + 1):
+                trial = chosen[:i] + [(c, c["duration_min"], "auto-fill")] + chosen[i:]
+                tc = cost(trial)
+                if tc[:2] < base[:2] and (best is None or tc < best[0]):
+                    best = (tc, trial)
+            if best:  # take the highest-ranked candidate that helps
+                break
+        if not best:
+            break
+        chosen = best[1]
+
+    # 3) Meal swap. If food was requested but no meal fits the budget as an
+    #    extra stop, swap out a non-food stop for the best-ranked meal that does.
+    if not fixed and req["food"] and not any(c["category"] == "food" for c, _, _ in chosen):
+        best = None
+        for f in (c for c in cands if c["category"] == "food"):
+            for i, (c, _, _) in enumerate(chosen):
+                trial = chosen[:i] + [(f, f["duration_min"], "auto-fill")] + chosen[i + 1:]
+                if spend(trial) <= req["budget"] and (best is None or cost(trial) < best[0]):
+                    best = (cost(trial), trial)
+            if best:
+                break
+        if best:
+            chosen = best[1]
+
+    if any(src == "auto-fill" for _, _, src in chosen):
+        chosen = best_order(chosen)  # re-sequence with the new stops included
+    stops, cur = simulate(chosen)
 
     itin = {
         "id": uuid.uuid4().hex[:8], "date": req["date"], "area": loc["name"],
@@ -317,11 +380,13 @@ def validate(state: TripState) -> dict:
             issues.append(f"{s['name']} is closed on {DAY_NAMES[weekday]}s. Replace it.")
             banned.add(s["name"])
         if hm_to_min(s["end"]) > hm_to_min(s["close"]):
-            issues.append(f"{s['name']} closes at {s['close']} but the visit runs "
-                          f"{s['start']}-{s['end']}. Move it earlier or shorten it.")
+            issues.append(f"{s['name']} closes at {s['close']} and can't fit in this plan "
+                          f"(best slot found: {s['start']}-{s['end']}). Replace it.")
+            banned.add(s["name"])
         if s["wait_min"] > MAX_IDLE_WAIT:
             issues.append(f"{s['wait_min']} min of waiting before {s['name']} opens at "
-                          f"{s['open']}. Reorder or pick something else for that slot.")
+                          f"{s['open']}, even in the best order. Replace it.")
+            banned.add(s["name"])
         if not s["indoor"] and s["max_precip"] >= RAIN_THRESHOLD:
             issues.append(f"{s['name']} is OUTDOORS but rain is likely ({s['max_precip']}%) "
                           f"during {s['start']}-{s['end']}. Swap for an indoor stop or move it to a dry hour.")
@@ -330,13 +395,15 @@ def validate(state: TripState) -> dict:
         issues.append(f"Day ends at {itin['ends_at']}, past the {req['end']} end time. "
                       "Drop a stop or shorten visits.")
     if itin["total_cost"] > req["budget"]:
+        priciest = max(itin["stops"], key=lambda x: x["cost"])
         issues.append(f"Total cost ${itin['total_cost']:.0f} exceeds budget ${req['budget']:.0f}. "
-                      "Swap in cheaper or free stops.")
+                      f"{priciest['name']} (${priciest['cost']:.0f}/person) was removed; use cheaper or free stops.")
+        banned.add(priciest["name"])
     if req["food"] and not any(s["category"] == "food" for s in itin["stops"]):
         issues.append("Traveler wants food but no food stop is included. Add one at a meal time.")
 
     # Small models often ignore "please replace X". So anything that failed a hard
-    # check (closed today / outdoors in rain) is removed from the candidate list
+    # check (closed, rained out, can't fit its hours, over budget) is removed from the candidate list
     # in code -- the replanner literally cannot pick it again.
     return {"issues": issues, "banned": sorted(banned),
             "log": [f"Validate: {len(issues)} issue(s)" + (": " + " | ".join(issues) if issues else "")]}
@@ -442,7 +509,10 @@ def build_booking_agent(guardrail: NoPurchaseGuardrail, n_bookings: int):
             "You finalize an approved day-trip itinerary. You may place MOCK reservation "
             "holds and add the itinerary to the calendar. You must NEVER purchase anything, "
             "ask for payment details, or claim something was paid for. Call exactly the "
-            "tools you are told to, then reply with a short summary for the traveler."
+            "tools you are told to, then reply with a short summary for the traveler. "
+            "Only report what the tool results say: holds are MOCK holds, and the calendar "
+            "tool produces add-to-calendar links and an .ics file -- don't say events are "
+            "already in their calendar unless the result says 'Created in Google Calendar'."
         ),
         middleware=[
             HumanInTheLoopMiddleware(
@@ -524,7 +594,7 @@ def check_conditions(state: TripState) -> dict:
     itin = state["itinerary"]
     probe = {**state, "weather": weather, "candidates": cands,
              "banned": updates.get("banned", state.get("banned", []))}
-    rescheduled = schedule({**probe, "plan": {"stops": [{"name": s["name"], "minutes":
+    rescheduled = schedule({**probe, "fixed_order": True, "plan": {"stops": [{"name": s["name"], "minutes":
                     hm_to_min(s["end"]) - hm_to_min(s["start"])} for s in itin["stops"]],
                     "rationale": itin["rationale"]}})
     v = validate({**probe, **rescheduled})

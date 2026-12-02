@@ -18,6 +18,7 @@ ones the HumanInTheLoopMiddleware pauses on in planner.py.
 
 from __future__ import annotations
 
+import functools
 import math
 import os
 import uuid
@@ -80,20 +81,21 @@ def get_hourly_weather(lat: float, lon: float, date: str) -> dict[int, dict]:
     Returns {} if the date is outside Open-Meteo's ~16-day forecast window;
     callers treat that as "weather unknown", not "weather is fine".
     """
-    try:
-        r = requests.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={
-                "latitude": lat, "longitude": lon,
-                "hourly": "temperature_2m,precipitation_probability,weather_code",
-                "temperature_unit": "fahrenheit",
-                "timezone": "auto",
-                "start_date": date, "end_date": date,
-            },
-            timeout=HTTP_TIMEOUT,
-        )
-        r.raise_for_status()
-    except requests.RequestException:
+    params = {
+        "latitude": lat, "longitude": lon,
+        "hourly": "temperature_2m,precipitation_probability,weather_code",
+        "temperature_unit": "fahrenheit", "timezone": "auto",
+        "start_date": date, "end_date": date,
+    }
+    r = None
+    for _ in range(2):  # one retry; Open-Meteo occasionally times out
+        try:
+            r = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+            r.raise_for_status()
+            break
+        except requests.RequestException:
+            r = None
+    if r is None:
         return {}
     h = r.json().get("hourly", {})
     out = {}
@@ -116,11 +118,11 @@ def summarize_weather(hourly: dict[int, dict], start_h: int, end_h: int) -> str:
     hrs = [hourly[h] for h in range(start_h, end_h + 1) if h in hourly]
     if not hrs:
         return "Forecast unavailable for these hours."
-    temps = [h["temp_f"] for h in hrs if h["temp_f"] is not None]
+    temps = [h["temp_f"] for h in hrs if h.get("temp_f") is not None]
     wet = [f"{h}:00 {hourly[h]['conditions']} ({hourly[h]['precip_pct']}%)"
            for h in range(start_h, end_h + 1)
            if h in hourly and hourly[h]["precip_pct"] >= 40]
-    s = f"{min(temps)}-{max(temps)}°F. "
+    s = f"{min(temps)}-{max(temps)}°F. " if temps else "Temperature unknown. "
     s += ("Wet hours: " + "; ".join(wet)) if wet else "Low chance of precipitation all day."
     return s
 
@@ -132,6 +134,15 @@ def _haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 6371 * 2 * math.asin(math.sqrt(d))
 
 
+def estimate_minutes(a: tuple[float, float], b: tuple[float, float]) -> int:
+    """Fast offline estimate (~40 km/h, 1.3 road-winding factor, +5 min parking).
+    Used while the scheduler searches stop orders; real OSRM times are used for
+    the final itinerary."""
+    km = _haversine_km(a, b)
+    return 5 if km < 0.3 else max(5, math.ceil(km * 1.3 / 40 * 60) + 5)
+
+
+@functools.lru_cache(maxsize=4096)
 def travel_minutes(a: tuple[float, float], b: tuple[float, float]) -> tuple[int, str]:
     """Driving minutes between (lat, lon) points. Returns (minutes, source)."""
     if _haversine_km(a, b) < 0.3:
@@ -146,9 +157,7 @@ def travel_minutes(a: tuple[float, float], b: tuple[float, float]) -> tuple[int,
         secs = r.json()["routes"][0]["duration"]
         return max(5, math.ceil(secs / 60) + 5), "osrm"  # +5 min parking
     except (requests.RequestException, KeyError, IndexError):
-        # ~40 km/h average with a 1.3 road-winding factor, + parking
-        km = _haversine_km(a, b) * 1.3
-        return max(5, math.ceil(km / 40 * 60) + 5), "estimate"
+        return estimate_minutes(a, b), "estimate"
 
 
 def search_web(query: str, max_results: int = 3) -> list[dict]:
