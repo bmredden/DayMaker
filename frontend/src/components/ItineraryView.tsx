@@ -40,7 +40,6 @@ export default function ItineraryView({ itinerary: it, activeId, onSelect, newSt
             <span className="muted small">v{it.version}</span>
           </div>
           <h2 className="itin-title">{fmtDate(it.date)}</h2>
-          <p className="muted">{it.summary}</p>
         </div>
         {it.weather && (
           <div className={`weather ${it.weather.precip_chance >= 60 ? 'wet' : ''}`}>

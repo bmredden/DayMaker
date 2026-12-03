@@ -180,14 +180,18 @@ def travel_minutes(a: tuple[float, float], b: tuple[float, float], mode: str = "
 
 
 def search_web(query: str, max_results: int = 3) -> list[dict]:
-    """Returns [{title, url, snippet}]. Never raises."""
-    try:
-        if os.getenv("TAVILY_API_KEY"):
+    """Returns [{title, url, snippet}]. Tavily if TAVILY_API_KEY is set, falling
+    back to DuckDuckGo if Tavily fails. Never raises."""
+    if os.getenv("TAVILY_API_KEY"):
+        try:
             from langchain_tavily import TavilySearch
             res = TavilySearch(max_results=max_results).invoke({"query": query})
             return [{"title": x.get("title", ""), "url": x.get("url", ""),
                      "snippet": x.get("content", "")[:300]}
                     for x in res.get("results", [])]
+        except Exception:
+            pass  # fall through to DuckDuckGo
+    try:
         from ddgs import DDGS
         return [{"title": x.get("title", ""), "url": x.get("href", ""),
                  "snippet": x.get("body", "")[:300]}

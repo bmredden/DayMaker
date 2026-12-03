@@ -6,6 +6,6 @@ pydantic>=2
 requests
 ddgs                 # keyless web search fallback
 # optional:
-# langchain-tavily   # better web search (set TAVILY_API_KEY)
+langchain-tavily     # better web search when TAVILY_API_KEY is set
 # langchain-anthropic  # PLANNER_MODEL=anthropic:claude-haiku-4-5
 # google-api-python-client google-auth-oauthlib  # real Google Calendar inserts (GOOGLE_CALENDAR_API=1)

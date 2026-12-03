@@ -186,7 +186,7 @@ def to_itinerary(state: dict, prefs: TripPreferences, version: int) -> Itinerary
     return Itinerary(
         plan_id=it["id"], version=version, date=it["date"], area=state.get("location", {}).get("name", req["area"]),
         weather=wx, stops=stops, total_cost=round(it["total_cost"] / party, 2), budget=req["budget"] / party,
-        party_size=party, warnings=warnings, summary=it.get("rationale", ""), status="draft",
+        party_size=party, warnings=warnings, summary="", status="draft",
     )
 
 

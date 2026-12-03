@@ -75,7 +75,7 @@ class TripState(TypedDict, total=False):
     candidates: list[dict]    # from Phase 1
     weather: dict             # {hour: {temp_f, precip_pct, conditions}}
     weather_summary: str
-    plan: dict                # raw LLM choice: {stops: [{name, minutes}], rationale}
+    plan: dict                # raw LLM choice: {stops: [{name, minutes}]}
     itinerary: dict           # scheduled + priced itinerary
     issues: list[str]         # problems found by validate (fed back to plan)
     feedback: str             # human's revision request
@@ -162,7 +162,8 @@ class PlannedStop(BaseModel):
 
 class Plan(BaseModel):
     stops: list[PlannedStop] = Field(description="Stops in visiting order")
-    rationale: str = Field(description="One or two sentences on why this plan fits")
+    # No "rationale" field: the model's written explanation ran long and slowed
+    # every plan down, and the app no longer shows it.
 
 
 def _candidate_table(cands: list[dict], weekday: int) -> str:
@@ -185,8 +186,7 @@ def _fallback_plan(state: TripState) -> Plan:
     acts = [c for c in pool if c["category"] != "food"][:3]
     food = [c for c in pool if c["category"] == "food"][:1] if req["food"] else []
     stops = acts[:2] + food + acts[2:]
-    return Plan(stops=[PlannedStop(name=c["name"], minutes=c["duration_min"]) for c in stops],
-                rationale="Fallback plan (LLM output could not be parsed).")
+    return Plan(stops=[PlannedStop(name=c["name"], minutes=c["duration_min"]) for c in stops])
 
 
 def plan(state: TripState) -> dict:
@@ -367,7 +367,7 @@ def schedule(state: TripState) -> dict:
         "id": uuid.uuid4().hex[:8], "date": req["date"], "area": loc["name"],
         "timezone": loc["timezone"], "stops": stops, "unknown": unknown,
         "total_cost": sum(s["cost"] for s in stops) * req["party_size"],
-        "ends_at": min_to_hm(cur), "rationale": state["plan"]["rationale"],
+        "ends_at": min_to_hm(cur),
     }
     return {"itinerary": itin}
 
@@ -523,10 +523,7 @@ def build_booking_agent(guardrail: NoPurchaseGuardrail, n_bookings: int):
             "You finalize an approved day-trip itinerary. You may place MOCK reservation "
             "holds and add the itinerary to the calendar. You must NEVER purchase anything, "
             "ask for payment details, or claim something was paid for. Call exactly the "
-            "tools you are told to, then reply with a short summary for the traveler. "
-            "Only report what the tool results say: holds are MOCK holds, and the calendar "
-            "tool produces add-to-calendar links and an .ics file -- don't say events are "
-            "already in their calendar unless the result says 'Created in Google Calendar'."
+            "tools you are told to, then reply with just the word: Done. No summary."
         ),
         middleware=[
             HumanInTheLoopMiddleware(
@@ -562,8 +559,8 @@ def book_and_schedule(state: TripState) -> dict:
 
     tool_out = [m.content for m in result["messages"] if isinstance(m, ToolMessage)
                 and "limit exceeded" not in str(m.content)]
-    summary = result["messages"][-1].text.split("</think>")[-1].strip()  # drop leaked reasoning
-    report = "\n\n".join(tool_out + [summary])
+    # The agent's closing message isn't used: the report is just what the tools returned.
+    report = "\n\n".join(tool_out)
     if guardrail.blocked:
         report += "\n\nGuardrail blocked: " + "; ".join(guardrail.blocked)
     held = sum(1 for b in T.BOOKINGS.values() if b["itinerary_id"] == itin["id"] and b.get("status") != "released")
@@ -620,8 +617,7 @@ def check_conditions(state: TripState) -> dict:
              "request": updates.get("request", state["request"]),
              "banned": updates.get("banned", state.get("banned", []))}
     rescheduled = schedule({**probe, "fixed_order": True, "plan": {"stops": [{"name": s["name"], "minutes":
-                    hm_to_min(s["end"]) - hm_to_min(s["start"])} for s in itin["stops"]],
-                    "rationale": itin["rationale"]}})
+                    hm_to_min(s["end"]) - hm_to_min(s["start"])} for s in itin["stops"]]}})
     v = validate({**probe, **rescheduled})
     issues = v["issues"]
     # Only NEW problems trigger a replan. Issues the traveler already saw at
@@ -691,7 +687,7 @@ def print_itinerary(itin: dict, issues: list[str], weather_summary: str):
               f"{'indoor' if s['indoor'] else 'outdoor'}  {s['weather']}{res}")
         for w in s.get("web", [])[:1]:
             print(f"      web: {w['title'][:70]} -- {w['url']}")
-    print(f"{'-' * 72}\nTotal ${itin['total_cost']:.0f}  |  done by {itin['ends_at']}  |  {itin['rationale']}")
+    print(f"{'-' * 72}\nTotal ${itin['total_cost']:.0f}  |  done by {itin['ends_at']}")
     if issues:
         print("Unresolved issues (planner could not fix automatically):")
         for i in issues:

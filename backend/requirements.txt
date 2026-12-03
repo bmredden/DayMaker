@@ -16,3 +16,4 @@ langchain-ollama
 python-dotenv
 requests
 ddgs
+langchain-tavily     # web search when TAVILY_API_KEY is set (falls back to ddgs)
