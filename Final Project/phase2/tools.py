@@ -134,19 +134,36 @@ def _haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 6371 * 2 * math.asin(math.sqrt(d))
 
 
-def estimate_minutes(a: tuple[float, float], b: tuple[float, float]) -> int:
-    """Fast offline estimate (~40 km/h, 1.3 road-winding factor, +5 min parking).
+WALK_KMH = 4.8        # about 3 mph
+TRANSIT_FACTOR = 1.5  # buses are slower than driving...
+TRANSIT_WAIT = 10     # ...plus waiting for one. No free transit router, so this is an estimate.
+
+
+def _walk_minutes(a: tuple[float, float], b: tuple[float, float]) -> int:
+    return max(5, math.ceil(_haversine_km(a, b) * 1.3 / WALK_KMH * 60))
+
+
+def estimate_minutes(a: tuple[float, float], b: tuple[float, float], mode: str = "driving") -> int:
+    """Fast offline estimate (driving ~40 km/h, 1.3 road-winding factor, +5 min parking).
     Used while the scheduler searches stop orders; real OSRM times are used for
     the final itinerary."""
     km = _haversine_km(a, b)
-    return 5 if km < 0.3 else max(5, math.ceil(km * 1.3 / 40 * 60) + 5)
+    if mode == "walking":
+        return _walk_minutes(a, b)
+    if km < 0.3:
+        return 5
+    drive = math.ceil(km * 1.3 / 40 * 60)
+    if mode == "transit":
+        return max(5, math.ceil(drive * TRANSIT_FACTOR) + TRANSIT_WAIT)
+    return max(5, drive + 5)
 
 
 @functools.lru_cache(maxsize=4096)
-def travel_minutes(a: tuple[float, float], b: tuple[float, float]) -> tuple[int, str]:
-    """Driving minutes between (lat, lon) points. Returns (minutes, source)."""
-    if _haversine_km(a, b) < 0.3:
-        return 5, "walk"
+def travel_minutes(a: tuple[float, float], b: tuple[float, float], mode: str = "driving") -> tuple[int, str]:
+    """Minutes between (lat, lon) points for driving, walking or transit.
+    Returns (minutes, source)."""
+    if mode == "walking" or _haversine_km(a, b) < 0.3:
+        return _walk_minutes(a, b), "walk"
     try:
         r = requests.get(
             f"https://router.project-osrm.org/route/v1/driving/"
@@ -155,9 +172,11 @@ def travel_minutes(a: tuple[float, float], b: tuple[float, float]) -> tuple[int,
         )
         r.raise_for_status()
         secs = r.json()["routes"][0]["duration"]
+        if mode == "transit":
+            return max(5, math.ceil(secs / 60 * TRANSIT_FACTOR) + TRANSIT_WAIT), "osrm-transit-estimate"
         return max(5, math.ceil(secs / 60) + 5), "osrm"  # +5 min parking
     except (requests.RequestException, KeyError, IndexError):
-        return estimate_minutes(a, b), "estimate"
+        return estimate_minutes(a, b, mode), "estimate"
 
 
 def search_web(query: str, max_results: int = 3) -> list[dict]:

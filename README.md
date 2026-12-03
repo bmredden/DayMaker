@@ -52,6 +52,7 @@ Then open http://localhost:5173. The frontend forwards `/api/*` to the backend.
 Options:
 - `DAYMAKER_PHASE1_MOCK=1` uses the old keyword mock instead of the real Phase 1 search (default `0`, real).
 - `DAYMAKER_PHASE2_MOCK=1` uses the fast mock agent instead of the real Phase 2 planner (no Ollama needed). Default is real.
+- **Area and transport:** a region keeps that region's places. A single town also includes places within 15 mi (driving) or 10 mi (transit), because many towns have only 1–2 places of their own. **Walk** keeps only places within 1.5 mi of the town's center and times legs at about 3 mph. If few places are walkable, the plan stays short and says so. The same rules are in `backend/app/phase1.py` (Discover) and `Final Project/phase2/phase1_adapter.py` (Plan my day).
 - Phase 1's search index must exist: run `python search.py --rebuild` in `Final Project/phase1` after changing `places.csv`.
 - Windows: use `.venv\Scripts\pip` and `.venv\Scripts\uvicorn` instead of `.venv/bin/...`.
 - `DAYMAKER_MOCK_DELAY=0.2` changes how fast the mock agent "thinks" (seconds per tool call; default 0.45).

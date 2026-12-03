@@ -101,6 +101,7 @@ def _to_request(p: TripPreferences) -> dict:
         "date": p.date, "start": p.start_time, "end": p.end_time,
         "budget": p.budget * max(1, p.party_size),   # Phase 2's budget is for the whole party
         "party_size": p.party_size,
+        "transport": p.transport,
         "vibe": vibe.strip(". ") or "a fun, varied day out",
         "food": True,
         "food_pref": ", ".join(p.food_prefs) or None,
@@ -162,7 +163,7 @@ def to_itinerary(state: dict, prefs: TripPreferences, version: int) -> Itinerary
             notes.append(f"Web check: {s['web'][0]['title'][:80]}")
         travel = None
         if prev is not None:
-            travel = Travel(minutes=s["travel_min"], mode="driving",
+            travel = Travel(minutes=s["travel_min"], mode=req.get("transport") or "driving",
                             distance_mi=round(_miles(prev, (s["lat"], s["lon"])), 1))
         stops.append(Stop(
             id=f"stop-{i + 1}", place=place, start=s["start"], end=s["end"], travel_from_prev=travel,
@@ -175,6 +176,10 @@ def to_itinerary(state: dict, prefs: TripPreferences, version: int) -> Itinerary
     party = max(1, req["party_size"])
     warnings = list(state.get("issues") or [])
     warnings += [f"'{n}' isn't a real candidate and was dropped." for n in it.get("unknown", [])]
+    n_cands = len(state.get("candidates") or [])
+    if req.get("transport") == "walking" and n_cands < 6:
+        warnings.append(f"Only {n_cands} place{'s are' if n_cands != 1 else ' is'} within walking distance "
+                        f"(about 1.5 miles), so this plan is short. Pick Drive for a fuller day.")
     wx = _weather(state)
     if wx is None:
         warnings.append(state.get("weather_summary") or "Forecast unavailable.")

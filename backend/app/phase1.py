@@ -15,6 +15,7 @@ packages needed). Default is the real Phase 1 search.
 from __future__ import annotations
 
 import importlib.util
+import math
 import os
 import sys
 import time
@@ -54,6 +55,24 @@ def _places_by_id() -> dict[str, dict]:
     import csv
     with open(PHASE1_DIR / "data" / "places.csv", newline="", encoding="utf-8") as f:
         return {r["id"]: r for r in csv.DictReader(f)}
+
+
+# Same scoping rules as Phase 2's planner (Final Project/phase2/phase1_adapter.py),
+# so Discover and Plan my day agree on which places are "in the area".
+RADIUS_MI = {"walking": 1.5, "transit": 10.0, "driving": 15.0}
+MAIN_TOWN = {"Utah County": "Provo", "Salt Lake County": "Salt Lake City", "Wasatch Back": "Park City"}
+
+
+def _miles(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 3958.8 * 2 * math.asin(math.sqrt(h))
+
+
+@lru_cache(maxsize=64)
+def _centroid(area: str | None) -> tuple[float, float] | None:
+    pts = [(float(r["lat"]), float(r["lon"])) for r in _places_by_id().values() if area and r["area"] == area]
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)) if pts else None
 
 
 def list_areas() -> list[AreaGroup]:
@@ -136,9 +155,11 @@ def real_search(prefs: TripPreferences, limit: int = 40) -> SearchResponse:
     groups = {g.region: set(g.areas) for g in list_areas()}
     all_areas = set().union(*groups.values()) if groups else set()
 
-    # Phase 1 filters on ONE exact area. A region is filtered here instead, after the search.
-    area_arg = prefs.area if prefs.area in all_areas else None
+    # Phase 1 can only filter on ONE exact area, and many towns have just 1-2
+    # places. So search everything and scope it here (see _in_scope).
+    town = prefs.area if prefs.area in all_areas else None
     region = prefs.area if prefs.area in groups else None
+    center = _centroid(MAIN_TOWN.get(region, "")) if region else _centroid(town) if town else None
 
     vibe = _vibe_text(prefs)
     food_pref = ", ".join(prefs.food_prefs) or None
@@ -148,7 +169,7 @@ def real_search(prefs: TripPreferences, limit: int = 40) -> SearchResponse:
         start_time=prefs.start_time,
         end_time=prefs.end_time,
         budget=prefs.budget,          # app: per person for the day; Phase 1: per person per stop (a looser cap)
-        area=area_arg,
+        area=None,
         food=True,
         indoor_only=prefs.indoor_only,
         kids=prefs.kids,
@@ -159,12 +180,26 @@ def real_search(prefs: TripPreferences, limit: int = 40) -> SearchResponse:
     acts = [_to_result(r, False) for r in out["activities"]]
     food = [_to_result(r, True) for r in out["food"]]
     dropped = dict(out["filtered_out"])
-    if region:
-        before = len(acts) + len(food)
-        acts = [r for r in acts if r.region == region]
-        food = [r for r in food if r.region == region]
-        if before - len(acts) - len(food):
-            dropped["outside area"] = dropped.get("outside area", 0) + before - len(acts) - len(food)
+    before = len(acts) + len(food)
+
+    def in_scope(r: SearchResult) -> bool:
+        if prefs.transport == "walking" and center:
+            return _miles(center, (r.lat, r.lng)) <= RADIUS_MI["walking"]
+        if region:
+            return r.region == region
+        if town and center:
+            return r.area == town or _miles(center, (r.lat, r.lng)) <= RADIUS_MI.get(prefs.transport, RADIUS_MI["driving"])
+        return True
+
+    # The picked town's own places rank a little above its neighbors.
+    def rank(r: SearchResult) -> float:
+        return r.score + (0.1 if town and r.area == town else 0.0)
+
+    acts = sorted((r for r in acts if in_scope(r)), key=rank, reverse=True)
+    food = sorted((r for r in food if in_scope(r)), key=rank, reverse=True)
+    if before - len(acts) - len(food):
+        why = "too far to walk" if prefs.transport == "walking" and center else "outside area"
+        dropped[why] = dropped.get(why, 0) + before - len(acts) - len(food)
 
     # Activities are ranked against the vibe and food against the food preference,
     # so their scores aren't comparable. Interleave by rank: 2 activities, then 1 food.

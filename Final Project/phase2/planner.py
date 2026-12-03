@@ -50,7 +50,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 import tools as T
-from phase1_adapter import get_candidates
+from phase1_adapter import get_candidates, search_center
 
 load_dotenv()
 
@@ -133,7 +133,13 @@ def gather_context(state: TripState) -> dict:
     # Phase 1 suggests "replan on rain = search again with indoor_only=True".
     # We do that up front when most of the day is wet, so the pool isn't all outdoors.
     wet = mostly_wet(weather, req)
-    raw = get_candidates(req, indoor_only=wet)
+    geo = (loc["lat"], loc["lon"])
+    raw = get_candidates(req, indoor_only=wet, center=geo)
+    if req.get("transport") == "walking":
+        # A walking day starts where the walkable places are (the picked town's
+        # center), not wherever the geocoder put the town or region.
+        lat, lon = search_center(req, geo)
+        loc = {**loc, "lat": lat, "lon": lon}
     # Deterministic pre-filter: drop anything closed that weekday or whose hours
     # can't fit a visit inside the trip window. The LLM never sees them.
     weekday = datetime.strptime(req["date"], "%Y-%m-%d").weekday()
@@ -144,7 +150,7 @@ def gather_context(state: TripState) -> dict:
     return {
         "location": loc, "candidates": cands, "weather": weather,
         "weather_summary": summary, "replan_count": 0, "issues": [], "banned": [],
-        "log": [f"Context: {loc['name']}, Phase 1 returned {len(raw)} candidates"
+        "log": [f"Context: {loc['name']} ({req.get('transport', 'driving')}), Phase 1 returned {len(raw)} candidates"
                 + (" (indoor only -- wet day)" if wet else "") + f", {len(cands)} fit the day. Weather: {summary}"],
     }
 
@@ -188,11 +194,13 @@ def plan(state: TripState) -> dict:
     weekday = datetime.strptime(req["date"], "%Y-%m-%d").weekday()
     visible = [c for c in state["candidates"] if c["name"] not in state.get("banned", [])]
     budget_pp = req["budget"] / max(1, req["party_size"])
-    prompt = f"""You are planning a one-day trip. Choose 3-5 stops ONLY from the candidate list
+    most = max(1, min(5, len(visible)))
+    how_many = f"{min(3, most)}-{most}" if most > 1 else "1"
+    prompt = f"""You are planning a one-day trip. Choose {how_many} stops ONLY from the candidate list
 and put them in a sensible order (minimize backtracking, meals at meal times).
 
 Trip: {req['area']} on {DAY_NAMES[weekday]} {req['date']}, {req['start']}-{req['end']}.
-Party size: {req['party_size']}. Total budget: ${req['budget']:.0f} (about ${budget_pp:.0f}/person).
+Getting around: {req.get('transport', 'driving')}. Party size: {req['party_size']}. Total budget: ${req['budget']:.0f} (about ${budget_pp:.0f}/person).
 Vibe: {req['vibe']}. Include a food stop: {'yes' if req['food'] else 'no'}.
 Weather: {state['weather_summary']}
 
@@ -233,11 +241,13 @@ def schedule(state: TripState) -> dict:
     cands = [c for c in state["candidates"] if c["name"] not in banned]
     unknown, seen = [], set()
 
+    mode = req.get("transport") or "driving"
+
     def visit(c: dict, minutes: int, cur: int, prev: tuple, fast: bool = False) -> dict:
         if fast:
-            travel, src = T.estimate_minutes(prev, (c["lat"], c["lon"])), "estimate"
+            travel, src = T.estimate_minutes(prev, (c["lat"], c["lon"]), mode), "estimate"
         else:
-            travel, src = T.travel_minutes(prev, (c["lat"], c["lon"]))
+            travel, src = T.travel_minutes(prev, (c["lat"], c["lon"]), mode)
         arrive = cur + travel
         start = max(arrive, hm_to_min(c["open"]))
         end = start + max(20, min(int(minutes or c["duration_min"]), 240))
@@ -373,7 +383,11 @@ def validate(state: TripState) -> dict:
             issues.append(f"'{name}' is unavailable today (closed or rained out). Pick a different stop.")
         else:
             issues.append(f"'{name}' is not in the candidate list. Only use listed names.")
-    if len(itin["stops"]) < 2:
+    # Only ask for more stops / a meal if the candidate list actually has them.
+    # A walking day in a small town may have just 1-2 places nearby, and the
+    # plan is meant to stay short then (re-asking only makes the model invent names).
+    pool = [c for c in state["candidates"] if c["name"] not in banned]
+    if len(itin["stops"]) < 2 and len(pool) >= 2:
         issues.append("Plan has fewer than 2 valid stops. Pick 3-5 stops.")
     for s in itin["stops"]:
         if weekday in s["closed_days"]:
@@ -399,7 +413,7 @@ def validate(state: TripState) -> dict:
         issues.append(f"Total cost ${itin['total_cost']:.0f} exceeds budget ${req['budget']:.0f}. "
                       f"{priciest['name']} (${priciest['cost']:.0f}/person) was removed; use cheaper or free stops.")
         banned.add(priciest["name"])
-    if req["food"] and not any(s["category"] == "food" for s in itin["stops"]):
+    if req["food"] and not any(s["category"] == "food" for s in itin["stops"])             and any(c["category"] == "food" for c in pool):
         issues.append("Traveler wants food but no food stop is included. Add one at a meal time.")
 
     # Small models often ignore "please replace X". So anything that failed a hard
@@ -580,7 +594,8 @@ def check_conditions(state: TripState) -> dict:
             what = f"Forecast update: rain from {d['from_hour']}:00"
             # Top up the pool with Phase 1's indoor results so the replanner has options.
             have = {c["name"] for c in cands}
-            cands += [c for c in get_candidates(state["request"], indoor_only=True) if c["name"] not in have]
+            cands += [c for c in get_candidates(state["request"], indoor_only=True,
+                                                 center=(state["location"]["lat"], state["location"]["lon"])) if c["name"] not in have]
         elif d["type"] == "closed":
             updates["banned"] = sorted(set(state.get("banned", [])) | {d["name"]})
             what = f"{d['name']} closed unexpectedly"

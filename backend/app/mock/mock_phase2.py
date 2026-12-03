@@ -25,6 +25,7 @@ from ..schemas import (
 from .. import phase1 as P1
 
 DELAY = float(os.getenv("DAYMAKER_MOCK_DELAY", "0.45"))
+MAX_WALK_LEG_MI = 2.5  # longest walk between two stops (road miles)
 
 
 # ---------- small helpers ----------
@@ -53,8 +54,6 @@ def haversine_mi(a: Place, b: Place) -> float:
 
 def travel_between(a: Place, b: Place, mode: str) -> Travel:
     road_mi = haversine_mi(a, b) * 1.3
-    if mode == "walking" and road_mi > 2.5:
-        mode = "driving"  # nobody walks 3+ miles between stops
     if mode == "walking":
         mins = road_mi / 3.0 * 60
     elif mode == "transit":
@@ -152,6 +151,8 @@ def build_itinerary(
             if spent + c.est_cost > prefs.budget:
                 continue
             tr = travel_between(prev, c, prefs.transport) if prev else None
+            if tr and tr.mode == "walking" and tr.distance_mi > MAX_WALK_LEG_MI:
+                continue  # too far to walk from the last stop; a shorter day beats a long hike
             arrive = t + (tr.minutes if tr else 0)
             if c.hours:
                 o, cl = to_min(c.hours.open), to_min(c.hours.close)
