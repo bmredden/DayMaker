@@ -1,16 +1,19 @@
 scenario,top_results,constraints_ok,hit@3,precision@5,latency_ms
-"Waterfalls, easy nature walk (July)",Bridal Veil Falls; Battle Creek Falls; Stewart Falls Trail; Provo River Parkway; Cascade Springs,yes,True,1.0,11595
-"Rainy day with kids, under $30 (Dec)",Trafalga Fun Center; Museum of Ancient Life; Monte L. Bean Life Science Museum; BYU Museum of Paleontology; Momentum Climbing Lehi,yes,True,0.8,99
-Date night evening (Dec),Hale Center Theater Orem; Covey Center for the Arts; SCERA Center for the Arts; Ashton Gardens; Bridal Veil Falls,yes,True,1.0,68
-Date night dinner (Dec),Tree Room at Sundance; Sundance Foundry Grill; Pizzeria Seven Twelve; Bombay House; Black Sheep Cafe,yes,True,1.0,89
-Adventure and thrills (July),Sundance Zip Tour; Seven Peaks Water Park; Momentum Climbing Lehi; Homestead Crater; Timpanogos Cave National Monument,yes,True,0.8,35
-Winter snow activities (Jan),Sundance Nature Trails Snowshoe Tour; Sundance Skiing; Peaks Ice Arena; Heber Valley Railroad; Rock Canyon Park,yes,True,1.0,32
-"Free things near downtown, $0 budget (Mar)",Downtown Provo Center Street; Provo City Center Temple Grounds; BYU Museum of Art; Provo River Parkway; The Shops at Riverwoods,yes,True,0.8,31
-Dinosaurs and science (Mar),Museum of Ancient Life; BYU Museum of Paleontology; Monte L. Bean Life Science Museum; BYU Museum of Art; Peaks Ice Arena,yes,True,1.0,30
-Fall colors drive (Oct),Alpine Loop Scenic Byway; Provo Canyon Scenic Drive; Bridal Veil Falls; Stewart Falls Trail; Battle Creek Falls,yes,True,1.0,32
-Warm water to relax in winter (Dec),Homestead Crater; Utah Lake State Park; Battle Creek Falls; Trafalga Fun Center; Sundance Skiing,yes,True,1.0,30
-Lake sunset and paddleboarding (July),Utah Lake State Park; Deer Creek Reservoir; Y Mountain Trail; Homestead Crater; Trafalga Fun Center,yes,True,1.0,31
-Hard hike to a summit (Aug),Mount Timpanogos Summit Hike; Y Mountain Trail; Stewart Falls Trail; Battle Creek Falls; Momentum Climbing Lehi,yes,True,1.0,35
-Quick Mexican lunch,Cafe Rio; Kneaders Bakery; Hruska's Kolaches; Station 22 Cafe; Black Sheep Cafe,yes,True,1.0,46
-Breakfast before a hike,Hruska's Kolaches; Kneaders Bakery; Waffle Love; Cafe Rio; Sundance Foundry Grill,yes,True,0.75,55
-Sunday museums (should return none: museums closed Sunday),Peaks Ice Arena; Momentum Climbing Lehi; Homestead Crater,yes,n/a,n/a,27
+"Waterfalls, easy nature walk (July)",Bridal Veil Falls; Battle Creek Falls; Upper Provo River Falls; Donut Falls Trail; Stewart Falls Trail,yes,True,1.0,3340
+"Rainy day with kids, under $30 (Dec)",Trafalga Fun Center; Discovery Gateway Children's Museum; Museum of Ancient Life; Park City Museum; Monte L. Bean Life Science Museum,yes,True,1.0,23
+Date night evening (Dec),Hale Center Theater Orem; Egyptian Theatre; Eccles Theater; Keys on Main; Covey Center for the Arts,yes,True,1.0,22
+Date night dinner (Dec),Midway Mercantile; Tree Room at Sundance; Riverhorse on Main; Sundance Foundry Grill; Eva,yes,True,1.0,33
+Adventure and thrills (July),Park City Alpine Coaster; Sundance Zip Tour; Seven Peaks Water Park; Momentum Climbing Lehi; Woodward Park City,yes,True,1.0,17
+Winter snow activities (Jan),Soldier Hollow Snow Tubing; Alta Ski Area; Woodward Park City; Snowbird Skiing; Sundance Nature Trails Snowshoe Tour,yes,True,1.0,15
+"Free things in downtown Provo, $0 budget (Mar)",Downtown Provo Center Street; Provo River Parkway; The Shops at Riverwoods; Rock Canyon Park; Provo City Center Temple Grounds,yes,True,0.6,14
+Dinosaurs and science (Mar),Museum of Ancient Life; Natural History Museum of Utah; BYU Museum of Paleontology; Monte L. Bean Life Science Museum; The Leonardo,yes,True,1.0,16
+Fall colors drive (Oct),Big Cottonwood Canyon Scenic Drive; Alpine Loop Scenic Byway; Provo Canyon Scenic Drive; Nebo Loop Scenic Byway; Mirror Lake Highway,yes,True,1.0,14
+Warm water to relax in winter (Dec),Homestead Crater; Utah Lake State Park; Red Butte Garden; Battle Creek Falls; Soldier Hollow Snow Tubing,yes,True,1.0,16
+Lake sunset and paddleboarding (July),Utah Lake State Park; Great Salt Lake State Park; Jordanelle State Park; Tibble Fork Reservoir; Deer Creek Reservoir,yes,True,1.0,17
+Hard hike to a summit (Aug),Mount Timpanogos Summit Hike; Y Mountain Trail; Lake Blanche Trail; Stewart Falls Trail; Ensign Peak Trail,yes,True,1.0,18
+Quick Mexican lunch,Cafe Rio; Red Iguana; Oh Mai; Kneaders Bakery; Hruska's Kolaches,yes,True,1.0,27
+Breakfast before a hike,Hruska's Kolaches; Gateway Grill; Kneaders Bakery; Ruth's Diner; Five5eeds,yes,True,0.8,34
+"Sunday museums in Provo (BYU museums are closed Sundays, must not appear)",Peaks Ice Arena,yes,n/a,n/a,21
+Rainy day in Salt Lake City (Dec),Utah Museum of Fine Arts; The Leonardo; Discovery Gateway Children's Museum; Natural History Museum of Utah; Clark Planetarium,yes,True,1.0,13
+Winter fun in Park City (Jan),Woodward Park City; Deer Valley Skiing; Round Valley Trails; Park City Mountain Skiing; Park City Alpine Coaster,yes,True,0.75,13
+"Easy family hike to a lake, Big Cottonwood (July)",Lake Blanche Trail; Silver Lake Boardwalk; Donut Falls Trail; Big Cottonwood Canyon Scenic Drive,yes,True,1.0,13

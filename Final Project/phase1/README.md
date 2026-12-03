@@ -24,7 +24,7 @@ python demo.py --vibe "adventure" --date 2027-07-10 --json     # raw output Phas
 python eval.py
 ```
 
-Runs 15 test scenarios and saves `eval_results.csv`. Use the numbers on the success metrics slide.
+Runs 18 test scenarios across Utah County, Salt Lake County and the Wasatch Back and saves `eval_results.csv`. Use the numbers on the success metrics slide. Three scenarios use the area filter (Salt Lake City, Park City, Big Cottonwood Canyon); one checks that closed places never appear (Provo museums on a Sunday).
 
 | Metric | What it checks | Target |
 |---|---|---|
@@ -33,7 +33,9 @@ Runs 15 test scenarios and saves `eval_results.csv`. Use the numbers on the succ
 | Precision@5 | Share of the top 5 that are expected places | 0.75+ |
 | Latency | Time per search | Under 1 second |
 
-**Run this on your own machine before using the numbers.** It was tested in a sandbox that couldn't download the embedding model, so it ran on the offline fallback and scored 15/15 constraints, 14/14 hit@3 and 0.93 precision@5. With the real model the semantic scores will change, so rerun it and use those results.
+**Latest results** (real all-MiniLM-L6-v2 model, 141 places): 18/18 constraint pass, 17/17 hit@3, 0.95 average precision@5, about 200 ms per search (the first search is slower while the model loads). The remaining misses are real ones: "free things in downtown Provo" also returns The Shops at Riverwoods and Rock Canyon Park, which are not downtown, and "breakfast before a hike" includes Gateway Grill, which doesn't serve breakfast.
+
+The expected-place lists were updated when the dataset grew from 47 to 141 places, so new places that fit a scenario (for example Donut Falls for an easy waterfall walk) count as correct instead of as misses.
 
 ## How it works
 
