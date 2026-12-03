@@ -43,7 +43,7 @@ LangSmith tracing works the same way as in the labs: put `LANGSMITH_*` in `.env`
 | **Calendar w/ link** | `add_itinerary_to_calendar` writes a Google Calendar "add event" link per stop plus an `.ics` file (`output/`). With `GOOGLE_CALENDAR_API=1` and an OAuth `credentials.json`, it also inserts real events through the Google Calendar API and returns their links. |
 | **Weather API** | Open-Meteo hourly forecast (no key, one retry). Each stop gets temp, conditions and precip %. Outdoor stops at ≥50% precip are flagged. If ≥60% of the day is wet, Phase 1 is searched with `indoor_only=True`. |
 | **Maps / travel time** | OSRM driving routes between consecutive stops (+5 min parking), falling back to a straight-line estimate. Start times include travel and waiting for the venue to open. |
-| **Replan action** | Three triggers. (1) **Auto:** `validate` finds hard problems → back to `plan` with the issues listed (max 3). (2) **Human:** "revise" at review. (3) **Conditions change after booking:** `check_conditions` re-checks the live forecast (or a `--simulate` rain/closure). If the itinerary breaks, it releases the mock holds, replans, re-asks the human and re-books. |
+| **Replan action** | Three triggers. (1) **Auto:** `validate` finds hard problems → back to `plan` with the issues listed (max 3). (2) **Human:** "revise" at review. (3) **Conditions change after booking, reported by the traveler:** the app's replan buttons (rain, running late, a stop closed) or `--simulate` in the CLI. If the itinerary breaks, `check_conditions` releases the mock holds, replans, re-asks the human and re-books. An approved plan is **never** changed automatically: there is no background forecast re-check. |
 | **Guardrail: don't buy anything** | `NoPurchaseGuardrail` middleware runs at tool-execution time, *after* human approval, so even an approved call can't spend money. It blocks tools that aren't on the allowlist (e.g. a hallucinated `purchase_tickets`), payment-like args (`card`, `payment`, `checkout`…) and card numbers. It also checks that every booking result says "No payment taken". The CLI refuses card numbers typed into feedback. |
 | **Mock booking** | `mock_book` creates a `MOCK-XXXXXX` hold with the price clearly marked **not charged**, plus the venue link so the human can pay themselves. It is idempotent, and holds are released on replan. |
 
@@ -79,7 +79,7 @@ Phase 1's place data (hours, prices, partner flags) is mock data. Say so in the 
 
 ## Known limitations
 
-- The checkpointer is in-memory, so a "conditions changed" recheck happens once inside the same run, not hours later. A real deployment would use a persistent checkpointer (e.g. SQLite) plus a scheduled job that resumes the thread.
+- The checkpointer is in-memory, so a reported change (rain, closure, running late) can only be applied while the backend is still running. A real deployment would use a persistent checkpointer (e.g. SQLite).
 - The Google Calendar API path is written but untested (it needs OAuth credentials). The links and `.ics` path are tested.
 - With qwen3:4b a full run takes 1–3 minutes, mostly LLM replans. Most of the hard work is done by code, so a bigger model mainly saves replans.
 - DuckDuckGo search is rate-limited and sometimes returns nothing. Set `TAVILY_API_KEY` for reliable results.

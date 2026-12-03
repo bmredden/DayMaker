@@ -576,10 +576,12 @@ def book_and_schedule(state: TripState) -> dict:
 
 def check_conditions(state: TripState) -> dict:
     """
-    Replan trigger. After the plan is booked, conditions can change. We re-check
-    live weather once, and apply a simulated disruption if one was given (demo).
-    If the current itinerary no longer passes validation, release the mock holds
-    and send it back to the planner.
+    Replan trigger, ONLY when the traveler asks for one. After the plan is
+    approved and booked, nothing changes it on its own: there is no automatic
+    forecast re-check. A disruption (rain / closed / running late) is set only
+    when the traveler reports it (the app's replan buttons, or --simulate in
+    the CLI). If the itinerary no longer works under that disruption, release
+    the mock holds and send it back to the planner (and to human review again).
     """
     updates: dict = {"rechecked": True}
     weather, cands = dict(state["weather"]), list(state["candidates"])
@@ -607,12 +609,8 @@ def check_conditions(state: TripState) -> dict:
             new_start = min_to_hm(min(hm_to_min(first) + int(d["minutes"]), 23 * 60 + 59))
             updates["request"] = {**state["request"], "start": new_start}
             what = f"Running {d['minutes']} min late (day now starts {new_start})"
-    elif not state.get("rechecked"):
-        loc = state["location"]
-        live = T.get_hourly_weather(loc["lat"], loc["lon"], state["request"]["date"])
-        if live:
-            weather = live
-            what = "Live forecast re-check"
+    # No disruption reported -> the approved plan stands as-is, even if the
+    # live forecast has changed since planning.
 
     if what is None:
         return updates
