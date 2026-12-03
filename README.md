@@ -52,6 +52,7 @@ Options:
 - `DAYMAKER_PHASE1_MOCK=1` uses the old keyword mock instead of the real Phase 1 search (default `0`, real).
 - `DAYMAKER_PHASE2_MOCK=1` uses the fast mock agent instead of the real Phase 2 planner (no Ollama needed). Default is real.
 - Phase 1's search index must exist: run `python search.py --rebuild` in `Final Project/phase1` after changing `places.csv`.
+- Windows: use `.venv\Scripts\pip` and `.venv\Scripts\uvicorn` instead of `.venv/bin/...`.
 - `DAYMAKER_MOCK_DELAY=0.2` changes how fast the mock agent "thinks" (seconds per tool call; default 0.45).
 
 ## Project layout
