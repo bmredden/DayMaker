@@ -6,6 +6,7 @@ DayMaker plans a full day trip from a few inputs: area, date and time, budget, v
 
 - **Discover (Phase 1):** semantic search over local places, shown as ranked cards and on a map.
 - **Plan my day (Phase 2):** an agent checks the weather, searches places, verifies hours, computes travel times, and streams every step live. The traveler approves the plan before anything goes on their calendar, and the agent never buys anything. Replan buttons cover rain, running late, a closed stop, or a free-text request.
+- **Share with your group:** once a day is booked, the traveler can create an invite link. Anyone with it sees a read-only copy of the plan and map, adds the day to their calendar (.ics or Google Calendar), and replies Going / Maybe / Can't make it. Links are saved in `backend/data/shares.json`, so they survive restarts. Links use the address you opened the app on: to open one on another device on the same Wi-Fi, start the frontend with `npm run dev -- --host` and open the app from the Network address Vite prints.
 
 Both phases are live:
 - **Discover** calls the real Phase 1 search in `Final Project/phase1` (141 places across Utah County, Salt Lake County and the Wasatch Back).

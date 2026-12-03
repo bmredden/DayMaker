@@ -4,10 +4,13 @@ import {
 } from 'lucide-react'
 import type { ActionRequest, BookingResult, Decision, TripStage } from '../types'
 import { fmtTime } from '../format'
+import SharePanel from './SharePanel'
 
 interface Props {
   stage: TripStage
   busy: boolean
+  tripId: string | null
+  version: number
   requests: ActionRequest[]
   booking: BookingResult | null
   cancelledMessage: string
@@ -112,7 +115,7 @@ function ActionsStep({ busy, requests, onDecide }: Pick<Props, 'busy' | 'request
   )
 }
 
-function BookedStep({ booking }: { booking: BookingResult }) {
+function BookedStep({ booking, tripId, version }: { booking: BookingResult; tripId: string | null; version: number }) {
   return (
     <div className="card approval done">
       <h2 className="card-title"><CalendarCheck size={18} /> Your day is set</h2>
@@ -152,15 +155,16 @@ function BookedStep({ booking }: { booking: BookingResult }) {
       ) : (
         <p className="muted small">The calendar add was not approved, so nothing was added.</p>
       )}
+      {tripId && <SharePanel tripId={tripId} version={version} />}
     </div>
   )
 }
 
 export default function ApprovalPanel(props: Props) {
-  const { stage, busy, requests, booking, cancelledMessage, onReview, onDecide } = props
+  const { stage, busy, tripId, version, requests, booking, cancelledMessage, onReview, onDecide } = props
   if (stage === 'review') return <ReviewStep busy={busy} onReview={onReview} />
   if (stage === 'actions') return <ActionsStep key={requests.map((r) => r.id).join()} busy={busy} requests={requests} onDecide={onDecide} />
-  if (stage === 'booked' && booking) return <BookedStep booking={booking} />
+  if (stage === 'booked' && booking) return <BookedStep booking={booking} tripId={tripId} version={version} />
   if (stage === 'cancelled') return <div className="card approval"><p className="muted">{cancelledMessage}</p></div>
   return null
 }

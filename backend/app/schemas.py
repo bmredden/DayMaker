@@ -187,3 +187,30 @@ class GuardrailResponse(BaseModel):
     guardrail: str
     message: str
     safe_alternative: str = ""
+
+
+# ---------- Group sharing ----------
+
+class ShareRequest(BaseModel):
+    organizer: str = Field("", max_length=60, description="Name shown to invitees, e.g. 'Bentley'")
+
+
+class RSVPRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    status: Literal["going", "maybe", "no"]
+
+
+class RSVP(BaseModel):
+    name: str
+    status: Literal["going", "maybe", "no"]
+    at: float
+
+
+class ShareView(BaseModel):
+    token: str
+    organizer: str = ""
+    created: float
+    itinerary: Itinerary
+    calendar_events: list[CalendarEvent] = Field(default_factory=list)
+    ics_url: str
+    rsvps: list[RSVP] = Field(default_factory=list)

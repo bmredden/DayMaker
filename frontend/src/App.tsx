@@ -223,7 +223,7 @@ export default function App() {
                         <span>The agent is working. Follow along in the activity feed.</span>
                       </div>
                     )}
-                    <ApprovalPanel stage={stage} busy={running} requests={requests} booking={booking} cancelledMessage={cancelled} onReview={review} onDecide={decide} />
+                    <ApprovalPanel stage={stage} busy={running} tripId={tripId} version={itinerary?.version ?? 0} requests={requests} booking={booking} cancelledMessage={cancelled} onReview={review} onDecide={decide} />
                     {(stage === 'review' || stage === 'booked') && (
                       <ReplanPanel key={`${itinerary.plan_id}-${itinerary.version}`} itinerary={itinerary} busy={running} onReplan={runReplan} />
                     )}

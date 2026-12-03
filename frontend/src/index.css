@@ -292,3 +292,71 @@ button.frow-main:hover { background: var(--surface-2); border-radius: 9px; }
   .inline { flex-direction: column; }
   .inline select { flex: auto; }
 }
+
+/* ---------- Group sharing ---------- */
+.share-box {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+}
+.share-box .sub-title { display: flex; align-items: center; gap: 6px; margin: 0; }
+.share-link { display: flex; gap: 8px; }
+.share-link input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+a.brand { color: inherit; text-decoration: none; }
+.share-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+  display: grid;
+  gap: 16px;
+}
+.share-hero .itin-kicker { display: flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; margin: 0 0 4px; }
+.share-hero .itin-title { margin: 0 0 4px; }
+.share-hero p.muted { margin: 0; }
+.share-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.share-main, .share-side { display: grid; gap: 16px; min-width: 0; }
+.share-side .card { display: grid; gap: 10px; }
+.share-side .card-title { margin: 0; }
+.share-side .sub-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 0; }
+.share-foot { text-align: center; margin: 0; }
+.rsvp { display: grid; gap: 8px; }
+.rsvp input {
+  font: inherit;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+}
+.rsvp-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.rsvp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rsvp-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+.rsvp-list li span.small { display: inline-flex; align-items: center; gap: 4px; }
+.rsvp-list li.going span.small { color: var(--good); }
+.rsvp-list li.maybe span.small { color: var(--warn); }
+.rsvp-list li.no span.small { color: var(--muted); }
+@media (max-width: 860px) {
+  .share-grid { grid-template-columns: 1fr; }
+}
+.share-main .timeline { margin-top: 0; padding-top: 0; }

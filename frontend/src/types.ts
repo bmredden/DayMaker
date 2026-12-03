@@ -179,3 +179,22 @@ export type AgentEvent =
   | { type: 'itinerary'; itinerary: Itinerary; ts?: number }
   | { type: 'done'; stats?: Record<string, number>; trace_url?: string; ts?: number }
   | { type: 'error'; message: string; ts?: number }
+
+// ---- Group sharing (invite links) ----
+export type RSVPStatus = 'going' | 'maybe' | 'no'
+
+export interface RSVP {
+  name: string
+  status: RSVPStatus
+  at: number
+}
+
+export interface ShareView {
+  token: string
+  organizer: string
+  created: number
+  itinerary: Itinerary
+  calendar_events: CalendarEvent[]
+  ics_url: string
+  rsvps: RSVP[]
+}

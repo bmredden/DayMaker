@@ -1,5 +1,6 @@
 import type {
-  AgentEvent, AreaGroup, Decision, GuardrailResponse, ReplanTrigger, SearchResponse, TripPreferences,
+  AgentEvent, AreaGroup, Decision, GuardrailResponse, ReplanTrigger, RSVPStatus, SearchResponse, ShareView,
+  TripPreferences,
 } from './types'
 
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
@@ -75,3 +76,29 @@ export const replanTrip = (tripId: string, trigger: ReplanTrigger, onEvent: OnEv
 /** Always blocked by the backend guardrail; used to show the guardrail working. */
 export const attemptBooking = (plan_id: string, stop_id: string) =>
   postJSON<GuardrailResponse>('/api/book', { plan_id, stop_id })
+
+// ---- Group sharing ----
+
+async function strictJSON<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as { detail?: string }).detail || `Request failed (${res.status})`)
+  return data as T
+}
+
+const jsonPost = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+/** Turn a booked trip into an invite link for the group. */
+export const shareTrip = (tripId: string, organizer: string) =>
+  strictJSON<ShareView>(`/api/trips/${tripId}/share`, jsonPost({ organizer }))
+
+/** What an invitee sees when they open the link. */
+export const fetchShare = (token: string) => strictJSON<ShareView>(`/api/shares/${encodeURIComponent(token)}`)
+
+/** An invitee replies going / maybe / can't make it. */
+export const sendRsvp = (token: string, name: string, status: RSVPStatus) =>
+  strictJSON<ShareView>(`/api/shares/${encodeURIComponent(token)}/rsvp`, jsonPost({ name, status }))

@@ -14,12 +14,12 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import phase1, phase2
-from .calendar_utils import APPROVED, build_ics
+from . import phase1, phase2, shares
+from .calendar_utils import APPROVED, build_ics, create_calendar_events
 from .guardrails import check_tool_call
 from .schemas import (
-    ActionsRequest, AreaGroup, BookRequest, GuardrailResponse, ReplanTrigger, ReviewRequest,
-    SearchResponse, TripPreferences,
+    ActionsRequest, AreaGroup, BookRequest, GuardrailResponse, Itinerary, ReplanTrigger, ReviewRequest,
+    RSVPRequest, SearchResponse, ShareRequest, ShareView, TripPreferences,
 )
 
 app = FastAPI(title="DayMaker API", version="0.1.0")
@@ -142,6 +142,52 @@ def calendar_ics(plan_id: str):
     itin = APPROVED.get(plan_id)
     if not itin:
         raise HTTPException(403, "Plan not approved. Calendar export requires traveler approval.")
+    return Response(build_ics(itin), media_type="text/calendar",
+                    headers={"Content-Disposition": f'attachment; filename="daymaker-{itin.date}.ics"'})
+
+
+# ---------- Group sharing ----------
+
+def _share_view(s: dict) -> ShareView:
+    itin = Itinerary.model_validate(s["itinerary"])
+    return ShareView(token=s["token"], organizer=s.get("organizer", ""), created=s["created"],
+                     itinerary=itin, calendar_events=create_calendar_events(itin),
+                     ics_url=f"/api/shares/{s['token']}/calendar.ics", rsvps=s.get("rsvps", []))
+
+
+@app.post("/api/trips/{trip_id}/share", response_model=ShareView)
+def share_trip(trip_id: str, body: ShareRequest):
+    """Turn a booked trip into an invite link. Only plans the traveler approved can be shared."""
+    _require(trip_id, "booked")
+    itin = phase2.engine.TRIPS[trip_id].get("itinerary")
+    if itin is None:
+        raise HTTPException(409, "This trip has no itinerary to share.")
+    return _share_view(shares.create(itin, body.organizer.strip()))
+
+
+@app.get("/api/shares/{token}", response_model=ShareView)
+def get_share(token: str):
+    s = shares.get(token)
+    if not s:
+        raise HTTPException(404, "This invite link doesn't exist or has expired.")
+    return _share_view(s)
+
+
+@app.post("/api/shares/{token}/rsvp", response_model=ShareView)
+def rsvp_share(token: str, body: RSVPRequest):
+    s = shares.rsvp(token, body.name, body.status)
+    if not s:
+        raise HTTPException(404, "This invite link doesn't exist or has expired.")
+    return _share_view(s)
+
+
+@app.get("/api/shares/{token}/calendar.ics")
+def share_ics(token: str):
+    """Invitees add the day to their own calendar. The organizer already approved this plan."""
+    s = shares.get(token)
+    if not s:
+        raise HTTPException(404, "This invite link doesn't exist or has expired.")
+    itin = Itinerary.model_validate(s["itinerary"])
     return Response(build_ics(itin), media_type="text/calendar",
                     headers={"Content-Disposition": f'attachment; filename="daymaker-{itin.date}.ics"'})
 

@@ -9,3 +9,6 @@ dist/
 
 # Calendar files the planner writes on every booked trip
 Final Project/phase2/output/*.ics
+
+# Group invite links (local data)
+backend/data/
