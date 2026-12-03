@@ -88,7 +88,7 @@ class Place(BaseModel):
     area: str = ""                  # e.g. "Park City"
     region: str = ""                # e.g. "Wasatch Back"
     kid_friendly: bool = True
-    hotel_partner: bool = False
+    partner: bool = False
 
 
 class SearchResult(Place):

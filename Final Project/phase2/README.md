@@ -64,7 +64,7 @@ Same lesson as the supervisor and middleware labs: soft instructions to a small 
 
 - Phase 2's budget is the total for the party; Phase 1's is per person per stop, so it is divided by party size.
 - Phase 1's `area` filter is an exact label ("Provo" excludes "Provo Canyon"), so Phase 2 searches all areas and uses its own area only for geocoding and weather.
-- `booking_required` → which stops get a mock hold; `hotel_partner` is shown on the hold.
+- `booking_required` → which stops get a mock hold; `partner` is shown on the hold.
 
 Phase 1's place data (hours, prices, partner flags) is mock data. Say so in the presentation.
 

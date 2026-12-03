@@ -20,8 +20,8 @@ def show(title, rows):
         return
     for i, r in enumerate(rows, 1):
         price = "free" if r["price_per_person"] == 0 else f"${r['price_per_person']:.0f}"
-        partner = "  [hotel partner]" if r["hotel_partner"] else ""
-        print(f"  {i}. {r['name']} ({r['area']}, {r['miles_from_hotel']} mi) "
+        partner = "  [partner]" if r["partner"] else ""
+        print(f"  {i}. {r['name']} ({r['area']}, {r['miles_from_start']} mi) "
               f"{price}, ~{r['duration_min']} min, open {r['open']}-{r['close']}{partner}")
         print(f"     score {r['score']}  (semantic {r['semantic_score']}, "
               f"keyword {r['keyword_score']})")

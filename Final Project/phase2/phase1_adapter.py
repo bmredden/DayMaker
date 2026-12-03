@@ -47,7 +47,7 @@ def _to_phase2(r: dict) -> dict:
         "open": r["open"], "close": r["close"],
         "closed_days": [],
         "reservation": r["booking_required"],
-        "hotel_partner": r["hotel_partner"],
+        "partner": r["partner"],
         "url": "",
         "description": r["description"],
         "phase1_score": r["score"],

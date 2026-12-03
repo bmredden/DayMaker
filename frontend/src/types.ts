@@ -46,7 +46,7 @@ export interface Place {
   area?: string
   region?: string
   kid_friendly?: boolean
-  hotel_partner?: boolean
+  partner?: boolean
 }
 
 export interface SearchResult extends Place {

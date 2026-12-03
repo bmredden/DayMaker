@@ -1,4 +1,4 @@
-id,name,category,area,description,tags,price_per_person,indoor,kid_friendly,duration_min,open,close,closed_days,closed_months,is_food,hotel_partner,booking_required,lat,lon,region
+id,name,category,area,description,tags,price_per_person,indoor,kid_friendly,duration_min,open,close,closed_days,closed_months,is_food,partner,booking_required,lat,lon,region
 P01,Bridal Veil Falls,waterfall,Provo Canyon,A tall double waterfall a short paved walk from the parking lot. Great quick stop for photos.,waterfall;scenic;easy walk;photos;nature,0,0,1,45,06:00,22:00,,,0,0,0,40.3410,-111.6012,Utah County
 P02,Stewart Falls Trail,hike,Sundance,Moderate 3.5 mile round trip hike through aspen forest to a two-tier waterfall below Mount Timpanogos.,hike;waterfall;moderate;nature;mountains;aspens,0,0,1,150,06:00,21:00,,12;1;2;3,0,0,0,40.3858,-111.5927,Utah County
 P03,Y Mountain Trail,hike,Provo,Steep switchback hike to the giant Y above BYU with wide views of Utah Valley and Utah Lake.,hike;strenuous;views;sunrise;workout,0,0,0,150,05:00,22:00,,12;1;2,0,0,0,40.2453,-111.6338,Utah County

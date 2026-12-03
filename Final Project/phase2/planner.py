@@ -255,7 +255,7 @@ def schedule(state: TripState) -> dict:
         return {
             "name": c["name"], "category": c["category"], "address": c["address"],
             "indoor": c["indoor"], "reservation": c.get("reservation", False),
-            "hotel_partner": c.get("hotel_partner", False),
+            "partner": c.get("partner", False),
             "url": c.get("url", ""), "why": c["description"],
             "cost": c["cost"], "open": c["open"], "close": c["close"],
             "closed_days": c.get("closed_days", []), "lat": c["lat"], "lon": c["lon"],

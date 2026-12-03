@@ -1,8 +1,8 @@
 """
 DayMaker Phase 1: place search (non-agentic).
 
-Given the guest's area, date, time window, budget, vibe and whether they want food,
-returns ranked activities and food stops from the hotel's places list.
+Given the traveler's area, date, time window, budget, vibe and whether they want food,
+returns ranked activities and food stops from DayMaker's places list.
 
 How it works:
   1. Hard filters remove anything that can't work: closed that day or season,
@@ -32,8 +32,8 @@ DB_PATH = Path(os.getenv("DAYMAKER_CHROMA_DIR") or HERE / "chroma_db")
 COLLECTION = "places"
 MODEL_NAME = "all-MiniLM-L6-v2"
 
-# Mock hotel the concierge desk works out of (downtown Provo)
-HOTEL = {"name": "Riverside Hotel (mock)", "lat": 40.2338, "lon": -111.6585}
+# Default starting point for straight-line distances (downtown Provo).
+START_POINT = {"name": "Downtown Provo (default start)", "lat": 40.2338, "lon": -111.6585}
 
 SEMANTIC_WEIGHT = 0.7
 KEYWORD_WEIGHT = 0.3
@@ -71,7 +71,7 @@ def load_places(path=DATA_PATH):
                 "closed_days": [d for d in row["closed_days"].split(";") if d],
                 "closed_months": [int(m) for m in row["closed_months"].split(";") if m],
                 "is_food": row["is_food"] == "1",
-                "hotel_partner": row["hotel_partner"] == "1",
+                "partner": row["partner"] == "1",
                 "booking_required": row["booking_required"] == "1",
                 "lat": float(row["lat"]),
                 "lon": float(row["lon"]),
@@ -176,11 +176,11 @@ def _minutes(t):
     return t.hour * 60 + t.minute
 
 
-def miles_from_hotel(p):
+def miles_from_start(p):
     """Straight-line distance. Phase 2 gets real drive times from a maps tool."""
     r = 3958.8
     la1, lo1, la2, lo2 = map(math.radians,
-                             [HOTEL["lat"], HOTEL["lon"], p["lat"], p["lon"]])
+                             [START_POINT["lat"], START_POINT["lon"], p["lat"], p["lon"]])
     a = (math.sin((la2 - la1) / 2) ** 2
          + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2)
     return 2 * r * math.asin(math.sqrt(a))
@@ -197,13 +197,13 @@ def check_place(p, trip_date, start, end, budget, area, max_miles,
         return "over budget"
     if area and area.lower() not in ("any", "") and p["area"].lower() != area.lower():
         return "outside area"
-    if max_miles is not None and miles_from_hotel(p) > max_miles:
+    if max_miles is not None and miles_from_start(p) > max_miles:
         return "too far"
     if indoor_only and not p["indoor"]:
         return "not indoor"
     if kids and not p["kid_friendly"]:
         return "not kid friendly"
-    # Is there enough time inside both the guest's window and opening hours?
+    # Is there enough time inside both the traveler's window and opening hours?
     window_start = max(_minutes(start), _minutes(_to_time(p["open"])))
     window_end = min(_minutes(end), _minutes(_to_time(p["close"])))
     if window_end - window_start < p["duration_min"]:
@@ -259,8 +259,8 @@ def _rank(query, candidates, col, top_k):
             **{key: p[key] for key in (
                 "id", "name", "category", "area", "description", "tags",
                 "price_per_person", "indoor", "duration_min", "open", "close",
-                "hotel_partner", "booking_required", "lat", "lon")},
-            "miles_from_hotel": round(miles_from_hotel(p), 1),
+                "partner", "booking_required", "lat", "lon")},
+            "miles_from_start": round(miles_from_start(p), 1),
             "semantic_score": round(s, 3),
             "keyword_score": round(k, 3),
             "score": round(SEMANTIC_WEIGHT * s + KEYWORD_WEIGHT * k, 3),
@@ -278,12 +278,12 @@ def search_places(vibe, trip_date, start_time="09:00", end_time="18:00",
 
     vibe        free text, e.g. "relaxing outdoors with good views"
     trip_date   "YYYY-MM-DD" or a date
-    start_time  "HH:MM", when the guest wants to start
+    start_time  "HH:MM", when the traveler wants to start
     end_time    "HH:MM", when they need to be back
     budget      max dollars per person for any single stop (None = no limit)
     area        e.g. "Provo", "Sundance", or None / "any"
     food        True also returns restaurants that fit the window
-    max_miles   optional straight-line distance limit from the hotel
+    max_miles   optional straight-line distance limit from downtown Provo
     indoor_only True for rainy or very cold days
     kids        True keeps only kid-friendly places
     top_k       results per list

@@ -95,7 +95,7 @@ Notes:
 - `lat`/`lng` are required (the map uses them).
 - `score` should be 0 to 1. `match_reasons` are short strings shown as chips ("why this matched"). They are optional but help the demo a lot.
 - Food places should set `meals` (`breakfast`, `lunch`, `dinner`, `dessert`) and `cuisine` / `dietary` where known.
-- Real results also include `area`, `region`, `kid_friendly`, `hotel_partner`, `semantic_score` and `keyword_score`, and the response includes `filtered_out` (Phase 1's hard-filter drop counts, shown on the Discover tab as guardrail evidence).
+- Real results also include `area`, `region`, `kid_friendly`, `partner`, `semantic_score` and `keyword_score`, and the response includes `filtered_out` (Phase 1's hard-filter drop counts, shown on the Discover tab as guardrail evidence).
 - Activities are ranked against the vibe and food against the food preference, so their scores aren't comparable. The list interleaves them by rank (2 activities, then 1 food).
 - Phase 1's budget is a cap per stop; the app's is per person for the whole day. The adapter passes the day budget as the per-stop cap, and the planner enforces the day total.
 

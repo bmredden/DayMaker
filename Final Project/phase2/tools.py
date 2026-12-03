@@ -320,7 +320,7 @@ def mock_book(itinerary_id: str, stop_name: str, party_size: int = 1) -> str:
     cost_note = (f" Estimated ${stop['cost'] * party_size:.2f} is NOT charged; "
                  f"pay at the venue or via {stop.get('url') or 'the venue website'}."
                  if stop["cost"] else "")
-    partner = " Hotel partner -- the concierge desk can confirm this hold." if stop.get("hotel_partner") else ""
+    partner = " DayMaker partner venue -- they can confirm this hold." if stop.get("partner") else ""
     return (f"MOCK HOLD {code}: {stop['name']} at {stop['start']} for "
             f"{party_size}. No payment taken.{cost_note}{partner}")
 

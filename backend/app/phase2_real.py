@@ -150,7 +150,7 @@ def to_itinerary(state: dict, prefs: TripPreferences, version: int) -> Itinerary
             indoor=s["indoor"], hours=Hours(open=s["open"], close=s["close"]),
             booking_required=bool(s.get("reservation")), url=s.get("url", ""),
             area=row.get("area", ""), region=row.get("region", ""),
-            hotel_partner=bool(s.get("hotel_partner")),
+            partner=bool(s.get("partner")),
         )
         notes = []
         if s.get("source") == "auto-fill":

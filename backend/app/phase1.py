@@ -140,8 +140,8 @@ def _to_result(r: dict, is_food: bool) -> SearchResult:
     reasons = [f"Meaning match {r['semantic_score']:.2f}", f"Keyword match {r['keyword_score']:.2f}"]
     if price == 0:
         reasons.append("Free")
-    if r.get("hotel_partner"):
-        reasons.append("Hotel partner")
+    if r.get("partner"):
+        reasons.append("Partner venue")
     return SearchResult(
         id=r["id"],
         name=r["name"],
@@ -164,7 +164,7 @@ def _to_result(r: dict, is_food: bool) -> SearchResult:
         area=r["area"],
         region=raw.get("region", ""),
         kid_friendly=raw.get("kid_friendly", "1") == "1",
-        hotel_partner=r.get("hotel_partner", False),
+        partner=r.get("partner", False),
         score=r["score"],
         semantic_score=r["semantic_score"],
         keyword_score=r["keyword_score"],

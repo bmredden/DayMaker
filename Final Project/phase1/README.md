@@ -1,6 +1,6 @@
 # DayMaker Phase 1: Place Search
 
-Phase 1 is the non-agentic part of DayMaker. A hotel concierge (or the guest) enters an area, date, time window, budget, vibe and food preference, and gets back ranked activities and food stops that are actually open and affordable. No LLM is used. Phase 2 calls this as a tool.
+Phase 1 is the non-agentic part of DayMaker. A traveler enters an area, date, time window, budget, vibe and food preference, and gets back ranked activities and food stops that are actually open and affordable. No LLM is used. Phase 2 calls this as a tool.
 
 ## Setup
 
@@ -39,7 +39,7 @@ The expected-place lists were updated when the dataset grew from 47 to 141 place
 
 ## How it works
 
-1. **Hard filters** drop anything that can't work: closed that weekday, closed for the season (e.g. Timpanogos Cave in winter), over budget, outside the area, or not enough time between opening hours and the guest's window. The output counts what was dropped and why, which is good for the demo.
+1. **Hard filters** drop anything that can't work: closed that weekday, closed for the season (e.g. Timpanogos Cave in winter), over budget, outside the area, or not enough time between opening hours and the traveler's window. The output counts what was dropped and why, which is good for the demo.
 2. **Hybrid ranking** on what's left:
    - Semantic score from ChromaDB using all-MiniLM-L6-v2, the same setup as Lab 1 (70%)
    - Keyword score from BM25 on the name, tags and description (30%)
@@ -62,9 +62,9 @@ The expected-place lists were updated when the dataset grew from 47 to 141 place
 
 The places are real, but **hours, prices, coordinates and partner flags are approximate mock values** for the proof of concept. Say so in the presentation.
 
-Columns: tags, price per person, indoor, kid friendly, typical duration, open/close times, closed weekdays, closed months, hotel partner, booking required, lat/lon, and `region`. The `area` filter in `search_places` still matches one exact area; `region` is there for filtering by county or region. **After changing this file, run `python search.py --rebuild`** so the ChromaDB index includes the new places.
+Columns: tags, price per person, indoor, kid friendly, typical duration, open/close times, closed weekdays, closed months, partner, booking required, lat/lon, and `region`. The `area` filter in `search_places` still matches one exact area; `region` is there for filtering by county or region. **After changing this file, run `python search.py --rebuild`** so the ChromaDB index includes the new places.
 
-`hotel_partner` marks places the mock hotel has a booking deal with. Phase 2 uses it for mock bookings. It does not affect ranking, so the concierge isn't pushing partners over better fits. That's worth mentioning under guardrails.
+`partner` marks mock partner venues that DayMaker has a booking deal with. Phase 2 uses it for mock bookings. It does not affect ranking, so partners are never pushed over better fits. That's worth mentioning under guardrails.
 
 ## For Phase 2 (Teagan, Dallen, Carson)
 
@@ -80,16 +80,16 @@ def find_places(vibe: str, trip_date: str, start_time: str = "09:00",
                 area: str | None = None, indoor_only: bool = False,
                 kids: bool = False, food_pref: str | None = None) -> dict:
     """Find activities and restaurants that are open on trip_date (YYYY-MM-DD),
-    fit the time window and per-person budget, and match the guest's vibe.
+    fit the time window and per-person budget, and match the traveler's vibe.
     Set indoor_only=True when the weather tool shows rain or extreme cold."""
     return search_places(vibe, trip_date, start_time, end_time, budget, area,
                          food=True, indoor_only=indoor_only, kids=kids,
                          food_pref=food_pref)
 ```
 
-Each result includes `lat`/`lon`, `duration_min`, `open`/`close`, `booking_required` and `hotel_partner`, which the itinerary, travel time and booking tools need. **Replan on rain** = call it again with `indoor_only=True`.
+Each result includes `lat`/`lon`, `duration_min`, `open`/`close`, `booking_required` and `partner`, which the itinerary, travel time and booking tools need. **Replan on rain** = call it again with `indoor_only=True`.
 
-`miles_from_hotel` is straight-line distance only. Use the maps tool for real drive times.
+`miles_from_start` is the straight-line distance from downtown Provo (the default starting point) only. Use the maps tool for real drive times.
 
 ## For the web app (Bentley)
 
@@ -107,7 +107,7 @@ LANGSMITH_PROJECT=daymaker
 
 ## Known limits (for next steps)
 
-- Mock data. Production would pull from Google Places or Yelp, plus the hotel's partner list.
+- Mock data. Production would pull from Google Places or Yelp, plus a real partner list.
 - Distance is straight-line, not drive time.
 - No live availability. Phase 2 handles that with booking checks.
 - Ratings and reviews aren't used in ranking yet.
