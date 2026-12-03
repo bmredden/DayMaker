@@ -1,3 +1,9 @@
 fastapi
 uvicorn[standard]
 pydantic>=2
+# Phase 1 search engine (../Final Project/phase1)
+chromadb
+sentence-transformers
+rank_bm25
+scikit-learn
+langsmith

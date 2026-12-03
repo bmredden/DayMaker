@@ -22,7 +22,6 @@ from ..guardrails import check_budget, check_tool_call
 from ..schemas import (
     Itinerary, Place, ReplanRequest, SearchResult, Stop, Travel, TripPreferences, Weather,
 )
-from .mock_phase1 import build_query_text, mock_search
 
 DELAY = float(os.getenv("DAYMAKER_MOCK_DELAY", "0.45"))
 
@@ -97,6 +96,17 @@ async def _tool(name: str, inp: dict, output: dict, summary: str, latency_ms: in
     await asyncio.sleep(DELAY)
     yield _ev("tool_result", id=call_id, tool=name, output=output, summary=summary,
               latency_ms=latency_ms or int(DELAY * 1000 + (hash(name) % 300)))
+
+
+# ---------- candidate places ----------
+
+def _candidates(prefs: TripPreferences) -> tuple[list[SearchResult], str]:
+    """Places to plan with: the same search the Discover tab uses (real Phase 1
+    unless DAYMAKER_PHASE1_MOCK=1). A bigger pool than Discover shows, so the
+    builder has enough options to fill a whole day."""
+    from .. import phase1  # here, not at the top, to avoid a circular import
+    res = phase1.search_places(prefs, limit=100)
+    return res.results, res.query_text
 
 
 # ---------- itinerary builder ----------
@@ -200,7 +210,7 @@ def build_itinerary(
             travel_from_prev=tr,
             est_cost=c.est_cost,
             notes=" ".join(notes),
-            booking_url=(f"https://www.google.com/search?q={quote_plus(c.name + ' Salt Lake City tickets reservations')}"
+            booking_url=(f"https://www.google.com/search?q={quote_plus(c.name + ' ' + (c.address or prefs.area) + ' tickets reservations')}"
                          if c.booking_required else ""),
         ))
         spent += c.est_cost
@@ -286,8 +296,7 @@ async def mock_plan_day(prefs: TripPreferences) -> AsyncIterator[dict]:
         yield e
     n[0] += 1
 
-    q = build_query_text(prefs)
-    cands = mock_search(prefs)
+    cands, q = _candidates(prefs)
     async for e in _tool("semantic_search", {"query": q, "k": len(cands)},
                          {"count": len(cands), "top": [c.name for c in cands[:5]]},
                          f"{len(cands)} candidates. Top: {', '.join(c.name for c in cands[:3])}"):
@@ -361,8 +370,8 @@ async def mock_replan(req: ReplanRequest) -> AsyncIterator[dict]:
             weather = weather.model_copy(update={"precip_chance": 70})
         keep = set()
 
-    cands = mock_search(prefs)
-    async for e in _tool("semantic_search", {"query": build_query_text(prefs), "k": len(cands)},
+    cands, q = _candidates(prefs)
+    async for e in _tool("semantic_search", {"query": q, "k": len(cands)},
                          {"count": len(cands)}, f"{len(cands)} candidates re-ranked"):
         yield e
     n[0] += 1

@@ -7,7 +7,7 @@ DayMaker plans a full day trip from a few inputs: area, date and time, budget, v
 - **Discover (Phase 1):** semantic search over local places, shown as ranked cards and on a map.
 - **Plan my day (Phase 2):** an agent checks the weather, searches places, verifies hours, computes travel times, and streams every step live. The traveler approves the plan before anything goes on their calendar, and the agent never buys anything. Replan buttons cover rain, running late, a closed stop, or a free-text request.
 
-The backend serves **mock** Phase 1 and Phase 2 responses until the real engines are plugged in. The app shows a "Mock data" pill while that's the case. See **[API_CONTRACT.md](API_CONTRACT.md)** for exactly what Phase 1 and Phase 2 need to return.
+**Discover uses the real Phase 1 engine** (`Final Project/phase1/search.py`, 141 places in Utah County, Salt Lake County and the Wasatch Back). The area you type (e.g. "Provo, UT", "Park City") picks the region. **Plan my day** builds its schedule from the same Phase 1 places, but the agent around it (weather, travel times, hours checks) is still **simulated** until the real Phase 2 planner is plugged in, so the app shows a "Mock data" pill. The first search after starting the backend can take ~30 s while the embedding model loads. See **[API_CONTRACT.md](API_CONTRACT.md)** for exactly what Phase 1 and Phase 2 need to return.
 
 ## Run it
 
@@ -33,7 +33,9 @@ npm run dev
 Then open http://localhost:5173. The frontend forwards `/api/*` to the backend.
 
 Options:
-- `DAYMAKER_MOCK=0` uses the real Phase 1/2 code instead of mocks.
+- `DAYMAKER_PHASE1_MOCK=1` switches Discover back to the old mock search.
+- `DAYMAKER_MOCK=0` uses the real Phase 2 code instead of the mock (not wired up yet).
+- Windows: use `.venv\Scripts\pip` and `.venv\Scripts\uvicorn` instead of `.venv/bin/...`.
 - `DAYMAKER_MOCK_DELAY=0.2` changes how fast the mock agent "thinks" (seconds per tool call; default 0.45).
 
 ## Project layout

@@ -28,6 +28,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.on_event("startup")
+def _warm_phase1() -> None:
+    # Load the Phase 1 model in the background so the server starts right away
+    import threading
+    threading.Thread(target=phase1.warm_up, daemon=True).start()
+
+
 APPROVED: dict[str, Itinerary] = {}       # plan_id -> approved itinerary
 GUARDRAIL_LOG: list[dict] = []            # evidence that guardrails fire
 
