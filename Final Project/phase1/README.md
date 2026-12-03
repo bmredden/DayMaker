@@ -50,9 +50,17 @@ Runs 15 test scenarios and saves `eval_results.csv`. Use the numbers on the succ
 
 ## Data
 
-`data/places.csv` has 47 places around Provo, Sundance, Provo Canyon, Lehi, Orem and Heber Valley (33 activities, 14 food). The places are real, but **hours, prices and partner flags are mock values** for the proof of concept. Say so in the presentation.
+`data/places.csv` has 141 places (94 activities, 47 food) across three regions:
 
-Columns: tags, price per person, indoor, kid friendly, typical duration, open/close times, closed weekdays, closed months, hotel partner, booking required, and lat/lon.
+| Region | Areas | Places |
+|---|---|---|
+| Utah County | Provo, Orem, Lehi, Pleasant Grove, Springville, Spanish Fork, Payson, Provo Canyon, American Fork Canyon, Sundance | 55 |
+| Salt Lake County | Salt Lake City, Big and Little Cottonwood Canyons, Millcreek and Emigration Canyons, Draper, Murray, Kearns, West Jordan, Magna | 57 |
+| Wasatch Back | Park City, Heber Valley (Heber and Midway), Kamas and the Mirror Lake Highway | 29 |
+
+The places are real, but **hours, prices, coordinates and partner flags are approximate mock values** for the proof of concept. Say so in the presentation.
+
+Columns: tags, price per person, indoor, kid friendly, typical duration, open/close times, closed weekdays, closed months, hotel partner, booking required, lat/lon, and `region`. The `area` filter in `search_places` still matches one exact area; `region` is there for filtering by county or region. **After changing this file, run `python search.py --rebuild`** so the ChromaDB index includes the new places.
 
 `hotel_partner` marks places the mock hotel has a booking deal with. Phase 2 uses it for mock bookings. It does not affect ranking, so the concierge isn't pushing partners over better fits. That's worth mentioning under guardrails.
 
