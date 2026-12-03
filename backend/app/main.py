@@ -235,7 +235,7 @@ def share_ics(token: str):
     if not s:
         raise HTTPException(404, "This invite link doesn't exist or has expired.")
     itin = Itinerary.model_validate(s["itinerary"])
-    return Response(build_ics(itin), media_type="text/calendar",
+    return Response(build_ics(itin, s.get("trip_id") or None), media_type="text/calendar",
                     headers={"Content-Disposition": f'attachment; filename="daymaker-{itin.date}.ics"'})
 
 

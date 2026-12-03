@@ -55,8 +55,16 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null)
   const itinRef = useRef<Itinerary | null>(null)
 
+  // Re-check the backend every 15 s so "Backend offline" clears (or appears) on its own.
   useEffect(() => {
-    fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => setHealth(null))
+    const check = () =>
+      fetch('/api/health')
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then(setHealth)
+        .catch(() => setHealth(null))
+    check()
+    const id = window.setInterval(check, 15000)
+    return () => window.clearInterval(id)
   }, [])
 
   async function runSearch() {

@@ -27,6 +27,28 @@ from .schemas import AreaGroup, Hours, SearchResponse, SearchResult, TripPrefere
 USE_MOCK = os.getenv("DAYMAKER_PHASE1_MOCK", "0") == "1"
 
 PHASE1_DIR = Path(__file__).resolve().parents[2] / "Final Project" / "phase1"
+
+
+def _use_working_index() -> None:
+    """Copy Phase 1's committed ChromaDB index to backend/data/ and point
+    search.py (and Phase 2, which imports it too) at the copy. ChromaDB writes
+    to its folder every time it opens, which otherwise leaves changed binary
+    files in git after every run. A fresh copy each startup picks up rebuilds."""
+    import shutil
+    src = PHASE1_DIR / "chroma_db"
+    if os.getenv("DAYMAKER_CHROMA_DIR") or not src.exists():
+        return
+    dst = Path(__file__).resolve().parents[1] / "data" / "chroma_db"
+    try:
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(src, dst)
+        os.environ["DAYMAKER_CHROMA_DIR"] = str(dst)
+    except OSError as e:  # fall back to the committed index rather than failing
+        print(f"[phase1] couldn't copy the index ({e}); searching the committed copy")
+
+
+_use_working_index()
 ANYWHERE = "Anywhere"
 MEALS = ("breakfast", "brunch", "lunch", "dinner", "dessert")
 DIETARY = ("vegetarian", "vegan", "gluten free")

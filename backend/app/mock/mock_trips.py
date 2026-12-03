@@ -11,7 +11,7 @@ import time
 import uuid
 from typing import AsyncIterator
 
-from ..calendar_utils import APPROVED, create_calendar_events
+from ..calendar_utils import APPROVED, CAL_KEYS, create_calendar_events
 from ..schemas import Itinerary, ReplanRequest, ReplanTrigger, TripPreferences
 from .mock_phase2 import mock_plan_day, mock_replan
 
@@ -97,6 +97,7 @@ async def decide(trip_id: str, decisions: list[dict]) -> AsyncIterator[dict]:
         else:
             approved = itin.model_copy(update={"status": "approved"})
             APPROVED[approved.plan_id] = approved
+            CAL_KEYS[approved.plan_id] = trip_id
             trip["itinerary"] = approved
             events = [e.model_dump() for e in create_calendar_events(approved)]
             ics_url = f"/api/calendar/{approved.plan_id}.ics"

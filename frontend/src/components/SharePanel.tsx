@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, Link2, Share2, Users } from 'lucide-react'
 import { shareTrip } from '../api'
 import type { ShareView } from '../types'
@@ -21,6 +21,7 @@ export default function SharePanel({ tripId, version }: { tripId: string; versio
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const linkRef = useRef<HTMLInputElement>(null)
 
   const link = share ? `${window.location.origin}/share/${share.token}` : ''
   const stale = share && sharedVersion !== version
@@ -40,12 +41,26 @@ export default function SharePanel({ tripId, version }: { tripId: string; versio
   }
 
   async function copy() {
+    setError('')
+    let ok = false
     try {
+      // The Clipboard API only exists on https and localhost pages.
       await navigator.clipboard.writeText(link)
+      ok = true
+    } catch {
+      // Plain-http pages (e.g. the Wi-Fi address from `npm run dev -- --host`): copy from the input instead.
+      const input = linkRef.current
+      if (input) {
+        input.focus()
+        input.select()
+        try { ok = document.execCommand('copy') } catch { ok = false }
+      }
+    }
+    if (ok) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
-    } catch {
-      setError('Could not copy. Select the link and copy it yourself.')
+    } else {
+      setError('Could not copy automatically. The link is selected: press Ctrl+C (or ⌘C).')
     }
   }
 
@@ -75,7 +90,7 @@ export default function SharePanel({ tripId, version }: { tripId: string; versio
       ) : (
         <>
           <div className="share-link">
-            <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Invite link" />
+            <input ref={linkRef} readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Invite link" />
             <button className="btn ghost sm" type="button" onClick={copy}>
               {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
             </button>
