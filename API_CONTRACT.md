@@ -118,6 +118,12 @@ POST /api/trips/{id}/replan        ReplanTrigger (below), allowed at stage "revi
                                    -> itinerary, awaiting{stage:"review"}
 ```
 
+Rules the backend enforces (all error bodies are `{"detail": "<sentence the UI shows as-is>"}`):
+- **422** for bad `TripPreferences`: a past date or one more than a year out, times not in `HH:MM`, a day shorter than 2 hours, `party_size` outside 1-20, `budget` outside 0-5000.
+- **404** for an unknown trip (trips live in memory, so a backend restart expires them).
+- **409** while a step for that trip is still running (one step at a time), when the step doesn't match the trip's stage, or when approving a plan with no stops.
+- If a step errors out or the connection drops before it pauses, the trip's stage becomes `failed` and every later step gets 409. The UI then offers "Start over".
+
 How it maps onto Phase 2's graph (`planner.py`):
 - `review` resumes the `human_review` interrupt with `{"action", "feedback"}`.
 - `actions` resumes the booking agent's `HumanInTheLoopMiddleware` interrupt with `{"decisions": [...]}`.

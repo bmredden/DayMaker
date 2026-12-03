@@ -3,17 +3,40 @@ import type {
   TripPreferences,
 } from './types'
 
+/** Turns a failed response into a sentence a traveler can read. */
+async function errorText(res: Response): Promise<string> {
+  const raw = await res.text().catch(() => '')
+  try {
+    const detail = (JSON.parse(raw) as { detail?: unknown }).detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      return detail
+        .map((d: { msg?: string }) => (d.msg ?? '').replace(/^Value error, /, ''))
+        .filter(Boolean)
+        .join(' ')
+    }
+  } catch { /* not JSON */ }
+  return raw || `Request failed (${res.status})`
+}
+
+/** fetch, but a network failure says what probably happened. */
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new Error('Can’t reach the DayMaker server. Is the backend running on port 8000?')
+  }
+}
+
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, {
+  const res = await call(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok && res.status !== 403) {
-    throw new Error((data as { detail?: string }).detail || `Request failed (${res.status})`)
-  }
-  return data as T
+  if (!res.ok && res.status !== 403) throw new Error(await errorText(res))
+  return (await res.json().catch(() => ({}))) as T
 }
 
 /** Regions and areas Phase 1 covers, for the area dropdown. */
@@ -28,16 +51,13 @@ export const searchPlaces = (prefs: TripPreferences) => postJSON<SearchResponse>
 
 /** Reads an NDJSON stream, calling onEvent for every agent event as it arrives. */
 async function streamEvents(path: string, body: unknown, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
-  const res = await fetch(path, {
+  const res = await call(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,
   })
-  if (!res.ok || !res.body) {
-    const text = await res.text().catch(() => '')
-    throw new Error(text || `Request failed (${res.status})`)
-  }
+  if (!res.ok || !res.body) throw new Error(await errorText(res))
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
@@ -80,10 +100,9 @@ export const attemptBooking = (plan_id: string, stop_id: string) =>
 // ---- Group sharing ----
 
 async function strictJSON<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error((data as { detail?: string }).detail || `Request failed (${res.status})`)
-  return data as T
+  const res = await call(path, init)
+  if (!res.ok) throw new Error(await errorText(res))
+  return (await res.json().catch(() => ({}))) as T
 }
 
 const jsonPost = (body: unknown): RequestInit => ({

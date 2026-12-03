@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  CalendarCheck, CalendarPlus, Check, Download, ShieldCheck, ThumbsDown, Ticket, UserCheck, X, XCircle, CalendarDays,
+  CalendarCheck, CalendarPlus, Check, Download, RotateCcw, ShieldCheck, ThumbsDown, Ticket, UserCheck, X, XCircle, CalendarDays,
 } from 'lucide-react'
 import type { ActionRequest, BookingResult, Decision, TripStage } from '../types'
 import { fmtTime } from '../format'
@@ -11,6 +11,8 @@ interface Props {
   busy: boolean
   tripId: string | null
   version: number
+  stopCount: number
+  onRestart: () => void
   requests: ActionRequest[]
   booking: BookingResult | null
   cancelledMessage: string
@@ -19,7 +21,7 @@ interface Props {
 }
 
 /** Step 1: approve / revise / cancel the plan. */
-function ReviewStep({ busy, onReview }: Pick<Props, 'busy' | 'onReview'>) {
+function ReviewStep({ busy, stopCount, onReview }: Pick<Props, 'busy' | 'stopCount' | 'onReview'>) {
   const [revising, setRevising] = useState(false)
   const [feedback, setFeedback] = useState('')
   return (
@@ -33,9 +35,14 @@ function ReviewStep({ busy, onReview }: Pick<Props, 'busy' | 'onReview'>) {
           </p>
         </div>
       </div>
+      {stopCount === 0 && (
+        <p className="error-text small">
+          No stops fit this day, so there's nothing to approve. Revise it, or start over with a longer day or a bigger budget.
+        </p>
+      )}
       {!revising ? (
         <div className="approval-actions">
-          <button className="btn primary" disabled={busy} onClick={() => onReview('approve')}>
+          <button className="btn primary" disabled={busy || stopCount === 0} onClick={() => onReview('approve')}>
             <UserCheck size={16} /> Approve plan
           </button>
           <button className="btn ghost" disabled={busy} onClick={() => setRevising(true)}>
@@ -161,10 +168,24 @@ function BookedStep({ booking, tripId, version }: { booking: BookingResult; trip
 }
 
 export default function ApprovalPanel(props: Props) {
-  const { stage, busy, tripId, version, requests, booking, cancelledMessage, onReview, onDecide } = props
-  if (stage === 'review') return <ReviewStep busy={busy} onReview={onReview} />
+  const { stage, busy, tripId, version, stopCount, requests, booking, cancelledMessage, onReview, onDecide, onRestart } = props
+  if (stage === 'review') return <ReviewStep busy={busy} stopCount={stopCount} onReview={onReview} />
   if (stage === 'actions') return <ActionsStep key={requests.map((r) => r.id).join()} busy={busy} requests={requests} onDecide={onDecide} />
   if (stage === 'booked' && booking) return <BookedStep booking={booking} tripId={tripId} version={version} />
+  if (stage === 'failed') {
+    return (
+      <div className="card approval">
+        <div className="gate">
+          <XCircle size={20} />
+          <div>
+            <b>This trip stopped</b>
+            <p className="muted small">The agent couldn't finish that step, so this plan can't continue. Nothing was purchased. Start a fresh plan with the same settings.</p>
+          </div>
+        </div>
+        <button className="btn primary" disabled={busy} onClick={onRestart}><RotateCcw size={16} /> Start over</button>
+      </div>
+    )
+  }
   if (stage === 'cancelled') return <div className="card approval"><p className="muted">{cancelledMessage}</p></div>
   return null
 }

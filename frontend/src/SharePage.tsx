@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  CalendarPlus, Check, Compass, Download, HelpCircle, Home, Mountain, Users, Utensils, X,
+  AlertTriangle, CalendarPlus, Check, Compass, Download, HelpCircle, Home, Mountain, Users, Utensils, X,
 } from 'lucide-react'
 import { fetchShare, sendRsvp } from './api'
 import { fmtDate, fmtTime, money } from './format'
@@ -102,6 +102,20 @@ export default function SharePage({ token }: { token: string }) {
             {it.weather ? ` · ${Math.round(it.weather.high_f)}°, ${it.weather.condition}` : ''}
           </p>
         </div>
+
+        {share.plan_changed && (
+          <div className="card share-stale" role="status">
+            <AlertTriangle size={18} />
+            <div>
+              <b>This plan has changed since this link was shared.</b>{' '}
+              {share.newer_token ? (
+                <a href={`/share/${share.newer_token}`}>See the latest version</a>
+              ) : (
+                <span className="muted">Ask {share.organizer || 'the organizer'} for a new link before adding it to your calendar.</span>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="share-grid">
           <div className="share-main">

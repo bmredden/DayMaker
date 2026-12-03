@@ -35,7 +35,7 @@ def _save(shares: dict[str, dict]) -> None:
     tmp.replace(STORE)
 
 
-def create(itin: Itinerary, organizer: str) -> dict:
+def create(itin: Itinerary, organizer: str, trip_id: str = "") -> dict:
     """Save a snapshot of the itinerary and return the new share."""
     with _lock:
         shares = _load()
@@ -49,12 +49,24 @@ def create(itin: Itinerary, organizer: str) -> dict:
         token = secrets.token_urlsafe(6)
         shares[token] = {
             "itinerary": itin.model_copy(update={"status": "approved"}).model_dump(),
+            "trip_id": trip_id,
             "organizer": organizer,
             "created": time.time(),
             "rsvps": [],
         }
         _save(shares)
         return {"token": token, **shares[token]}
+
+
+def newer_than(token: str) -> str:
+    """Token of the most recent link made later for the same trip, or ''."""
+    shares = _load()
+    s = shares.get(token)
+    if not s or not s.get("trip_id"):
+        return ""
+    later = [(o["created"], t) for t, o in shares.items()
+             if o.get("trip_id") == s["trip_id"] and o["created"] > s["created"]]
+    return max(later)[1] if later else ""
 
 
 def get(token: str) -> dict | None:

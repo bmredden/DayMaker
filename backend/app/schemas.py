@@ -4,9 +4,10 @@ frontend and the Phase 1 / Phase 2 code. See API_CONTRACT.md for examples.
 """
 from __future__ import annotations
 
+from datetime import date as Date, datetime, timedelta
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ---------- Inputs ----------
@@ -16,14 +17,44 @@ class TripPreferences(BaseModel):
     date: str = Field(..., description="YYYY-MM-DD")
     start_time: str = Field("09:00", description="HH:MM, 24h")
     end_time: str = Field("21:00", description="HH:MM, 24h")
-    budget: float = Field(100, description="Total budget per person, USD")
-    party_size: int = 2
+    budget: float = Field(100, ge=0, le=5000, description="Total budget per person, USD")
+    party_size: int = Field(2, ge=1, le=20)
     vibes: list[str] = Field(default_factory=list, description="e.g. relaxed, adventurous, romantic")
     food_prefs: list[str] = Field(default_factory=list, description="cuisines or dietary needs, e.g. mexican, vegetarian")
     transport: Literal["driving", "transit", "walking"] = "driving"
     notes: str = Field("", description="Free-text request, e.g. 'we love views and hate crowds'")
     kids: bool = Field(False, description="Only kid-friendly places")
     indoor_only: bool = Field(False, description="Only indoor places (rainy or very cold day)")
+
+    @field_validator("date")
+    @classmethod
+    def _check_date(cls, v: str) -> str:
+        try:
+            d = Date.fromisoformat(v)
+        except ValueError:
+            raise ValueError("Date must look like 2026-12-05.") from None
+        if d < Date.today():
+            raise ValueError("That date has already passed. Pick today or a later day.")
+        if d > Date.today() + timedelta(days=365):
+            raise ValueError("Pick a date within the next year.")
+        return v
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _check_time(cls, v: str) -> str:
+        try:
+            datetime.strptime(v, "%H:%M")
+        except ValueError:
+            raise ValueError("Times must look like 09:30 (24-hour).") from None
+        return v
+
+    @model_validator(mode="after")
+    def _check_window(self) -> "TripPreferences":
+        start = datetime.strptime(self.start_time, "%H:%M")
+        end = datetime.strptime(self.end_time, "%H:%M")
+        if (end - start).total_seconds() < 2 * 3600:
+            raise ValueError("Give the day at least 2 hours: the end time must be 2+ hours after the start time.")
+        return self
 
 
 # ---------- Places (Phase 1 output) ----------
@@ -214,3 +245,5 @@ class ShareView(BaseModel):
     calendar_events: list[CalendarEvent] = Field(default_factory=list)
     ics_url: str
     rsvps: list[RSVP] = Field(default_factory=list)
+    plan_changed: bool = Field(False, description="The organizer replanned after sharing this link")
+    newer_token: str = Field("", description="A newer invite link for the same trip, if one was made")

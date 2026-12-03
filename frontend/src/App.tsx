@@ -81,6 +81,7 @@ export default function App() {
     setPlanErr(null)
     const before = itinRef.current
     let paused = false
+    let failed = false
     try {
       await step((ev) => {
         setEvents((list) => [...list, ev])
@@ -115,19 +116,26 @@ export default function App() {
             setStage('cancelled')
             break
           case 'error':
+            failed = true
             setPlanErr(ev.message)
             break
         }
       }, ctrl.signal)
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setPlanErr(`Agent failed: ${(e as Error).message}. Is the backend running on port 8000?`)
+      if ((e as Error).name !== 'AbortError') {
+        failed = true
+        setPlanErr((e as Error).message)
+      }
     } finally {
       setRunning(false)
-      if (!paused) setStage((s) => (s === 'running' ? (itinRef.current ? 'review' : 'idle') : s))
+      // A failed step can't be resumed: offer a fresh start instead of buttons that no longer work.
+      if (failed && !paused) setStage(itinRef.current ? 'failed' : 'idle')
+      else if (!paused) setStage((s) => (s === 'running' ? (itinRef.current ? 'review' : 'idle') : s))
     }
   }
 
   function runPlan() {
+    setPlanErr(null)
     setEvents([])
     setItinerary(null)
     itinRef.current = null
@@ -223,7 +231,7 @@ export default function App() {
                         <span>The agent is working. Follow along in the activity feed.</span>
                       </div>
                     )}
-                    <ApprovalPanel stage={stage} busy={running} tripId={tripId} version={itinerary?.version ?? 0} requests={requests} booking={booking} cancelledMessage={cancelled} onReview={review} onDecide={decide} />
+                    <ApprovalPanel stage={stage} busy={running} tripId={tripId} version={itinerary?.version ?? 0} stopCount={itinerary.stops.length} onRestart={runPlan} requests={requests} booking={booking} cancelledMessage={cancelled} onReview={review} onDecide={decide} />
                     {(stage === 'review' || stage === 'booked') && (
                       <ReplanPanel key={`${itinerary.plan_id}-${itinerary.version}`} itinerary={itinerary} busy={running} onReplan={runReplan} />
                     )}

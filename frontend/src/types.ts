@@ -135,7 +135,7 @@ export interface GuardrailResponse {
 }
 
 // ---- Trip session (Phase 2 pauses for the traveler twice) ----
-export type TripStage = 'idle' | 'running' | 'review' | 'actions' | 'booked' | 'cancelled'
+export type TripStage = 'idle' | 'running' | 'review' | 'actions' | 'booked' | 'cancelled' | 'failed'
 
 export interface ActionRequest {
   id: string
@@ -197,4 +197,6 @@ export interface ShareView {
   calendar_events: CalendarEvent[]
   ics_url: string
   rsvps: RSVP[]
+  plan_changed: boolean
+  newer_token: string
 }

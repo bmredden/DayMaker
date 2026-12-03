@@ -19,11 +19,35 @@ interface Props {
   onSubmit: () => void
 }
 
+/** YYYY-MM-DD in the traveler's own time zone. */
+function localISO(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const minutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number)
+  return h * 60 + m
+}
+
+/** Same rules the backend enforces, shown before the traveler submits. */
+function formProblem(p: TripPreferences, today: string, maxDate: string): string {
+  if (!p.date) return 'Pick a date.'
+  if (p.date < today) return 'That date has already passed. Pick today or a later day.'
+  if (p.date > maxDate) return 'Pick a date within the next year.'
+  if (!p.start_time || !p.end_time) return 'Pick a start and end time.'
+  if (minutes(p.end_time) - minutes(p.start_time) < 120) return 'Give the day at least 2 hours: the end time must be 2+ hours after the start.'
+  return ''
+}
+
 export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit }: Props) {
   const [areas, setAreas] = useState<AreaGroup[]>([])
   useEffect(() => {
     fetchAreas().then(setAreas).catch(() => setAreas([]))
   }, [])
+
+  const today = localISO(new Date())
+  const maxDate = localISO(new Date(Date.now() + 365 * 86400000))
+  const problem = formProblem(prefs, today, maxDate)
 
   const set = <K extends keyof TripPreferences>(k: K, v: TripPreferences[K]) => onChange({ ...prefs, [k]: v })
   const toggle = (k: 'vibes' | 'food_prefs', v: string) =>
@@ -34,7 +58,7 @@ export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit 
       className="card form"
       onSubmit={(e) => {
         e.preventDefault()
-        onSubmit()
+        if (!problem) onSubmit()
       }}
     >
       <h2 className="card-title">Your day</h2>
@@ -55,11 +79,11 @@ export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit 
       <div className="row">
         <label className="field">
           <span>Date</span>
-          <input type="date" value={prefs.date} onChange={(e) => set('date', e.target.value)} required />
+          <input type="date" value={prefs.date} min={today} max={maxDate} onChange={(e) => set('date', e.target.value)} required />
         </label>
         <label className="field narrow">
           <span>People</span>
-          <input type="number" min={1} max={12} value={prefs.party_size} onChange={(e) => set('party_size', Number(e.target.value) || 1)} />
+          <input type="number" min={1} max={12} value={prefs.party_size} onChange={(e) => set('party_size', Math.min(12, Math.max(1, Math.round(Number(e.target.value)) || 1)))} />
         </label>
       </div>
 
@@ -128,7 +152,8 @@ export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit 
         <textarea rows={2} value={prefs.notes} onChange={(e) => set('notes', e.target.value)} placeholder="e.g. we love views and want to avoid crowds" />
       </label>
 
-      <button className="btn primary block" type="submit" disabled={busy}>
+      {problem && <p className="error-text small" role="alert">{problem}</p>}
+      <button className="btn primary block" type="submit" disabled={busy || !!problem}>
         {mode === 'discover' ? <Search size={17} /> : <Sparkles size={17} />}
         {busy ? (mode === 'discover' ? 'Searching…' : 'Planning…') : mode === 'discover' ? 'Find places' : 'Plan my day'}
       </button>
