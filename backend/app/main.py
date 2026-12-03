@@ -10,11 +10,16 @@ import time
 import uuid
 from typing import AsyncIterator
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import phase1, phase2, shares
+# Load DayMaker/.env (LangSmith tracing, PLANNER_MODEL, ...) before Phase 1/2
+# import, so Discover searches are traced too, not only plans.
+load_dotenv()
+
+from . import phase1, phase2, shares  # noqa: E402
 from .calendar_utils import APPROVED, build_ics, create_calendar_events
 from .guardrails import check_tool_call
 from .schemas import (
