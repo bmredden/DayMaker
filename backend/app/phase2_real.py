@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator
 from urllib.parse import quote_plus
 
-from .calendar_utils import APPROVED, create_calendar_events
+from .calendar_utils import APPROVED, CAL_KEYS, create_calendar_events
 from .schemas import Hours, Itinerary, Place, ReplanTrigger, Stop, Travel, TripPreferences, Weather
 
 PHASE_DIR = Path(__file__).resolve().parents[2] / "Final Project"
@@ -319,7 +319,7 @@ async def _drive(trip_id: str, graph_input: Any) -> AsyncIterator[dict]:
         trip["version"] += 1
         trip["itinerary"] = to_itinerary(state, trip["prefs"], trip["version"])
         yield _ev("itinerary", itinerary=trip["itinerary"].model_dump())
-        yield _booking_event(trip, state)
+        yield _booking_event(trip_id, trip, state)
         trip["stage"] = "booked"
     elif status == "cancelled":
         trip["stage"] = "cancelled"
@@ -385,7 +385,7 @@ def _describe(req: dict, trip: dict) -> str:
     return f"{req['name']}({', '.join(f'{k}={v}' for k, v in args.items())})"
 
 
-def _booking_event(trip: dict, state: dict) -> dict:
+def _booking_event(trip_id: str, trip: dict, state: dict) -> dict:
     planner = _load()
     T = sys.modules["tools"]
     raw = state["itinerary"]
@@ -397,6 +397,7 @@ def _booking_event(trip: dict, state: dict) -> dict:
     if calendared and itin is not None:
         approved = itin.model_copy(update={"status": "approved"})
         APPROVED[approved.plan_id] = approved
+        CAL_KEYS[approved.plan_id] = trip_id
         trip["itinerary"] = approved
         events = [e.model_dump() for e in create_calendar_events(approved)]
         ics_url = f"/api/calendar/{approved.plan_id}.ics"

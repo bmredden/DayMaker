@@ -17,6 +17,7 @@ No LLM is used. Phase 2 calls search_places() as a tool.
 
 import csv
 import math
+import os
 from datetime import date as Date, datetime, time as Time
 from pathlib import Path
 
@@ -25,7 +26,9 @@ from rank_bm25 import BM25Okapi
 
 HERE = Path(__file__).parent
 DATA_PATH = HERE / "data" / "places.csv"
-DB_PATH = HERE / "chroma_db"
+# The web app points this at a working copy so searches never modify the
+# committed index (ChromaDB writes to its folder whenever it opens).
+DB_PATH = Path(os.getenv("DAYMAKER_CHROMA_DIR") or HERE / "chroma_db")
 COLLECTION = "places"
 MODEL_NAME = "all-MiniLM-L6-v2"
 
