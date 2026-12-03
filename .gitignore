@@ -6,3 +6,6 @@ dist/
 .env
 .DS_Store
 .claude/
+
+# Calendar files the planner writes on every booked trip
+Final Project/phase2/output/*.ics

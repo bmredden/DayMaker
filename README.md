@@ -7,7 +7,11 @@ DayMaker plans a full day trip from a few inputs: area, date and time, budget, v
 - **Discover (Phase 1):** semantic search over local places, shown as ranked cards and on a map.
 - **Plan my day (Phase 2):** an agent checks the weather, searches places, verifies hours, computes travel times, and streams every step live. The traveler approves the plan before anything goes on their calendar, and the agent never buys anything. Replan buttons cover rain, running late, a closed stop, or a free-text request.
 
-The backend serves **mock** Phase 1 and Phase 2 responses until the real engines are plugged in. The app shows a "Mock data" pill while that's the case. See **[API_CONTRACT.md](API_CONTRACT.md)** for exactly what Phase 1 and Phase 2 need to return.
+Both phases are live:
+- **Discover** calls the real Phase 1 search in `Final Project/phase1` (141 places across Utah County, Salt Lake County and the Wasatch Back).
+- **Plan my day** runs the real Phase 2 LangGraph planner in `Final Project/phase2`, streams its steps, and pauses for the traveler twice: approve the plan, then approve each mock hold and the calendar add.
+
+See **[API_CONTRACT.md](API_CONTRACT.md)** for the exact formats.
 
 ## Run it
 
@@ -18,9 +22,21 @@ You need Python 3.10+ and Node 18+. Use two terminals.
 ```bash
 cd backend
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt      # includes Phase 1's packages (PyTorch is a large download)
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
+
+**Ollama (for Phase 2)**
+
+```bash
+ollama serve
+```
+
+```bash
+ollama pull qwen3:4b
+```
+
+A full plan with qwen3:4b takes 1–3 minutes. Set `PLANNER_MODEL` in a `.env` file to use another model (see the Phase 2 README).
 
 **Frontend (React + Vite, port 5173)**
 
@@ -33,7 +49,9 @@ npm run dev
 Then open http://localhost:5173. The frontend forwards `/api/*` to the backend.
 
 Options:
-- `DAYMAKER_MOCK=0` uses the real Phase 1/2 code instead of mocks.
+- `DAYMAKER_PHASE1_MOCK=1` uses the old keyword mock instead of the real Phase 1 search (default `0`, real).
+- `DAYMAKER_PHASE2_MOCK=1` uses the fast mock agent instead of the real Phase 2 planner (no Ollama needed). Default is real.
+- Phase 1's search index must exist: run `python search.py --rebuild` in `Final Project/phase1` after changing `places.csv`.
 - `DAYMAKER_MOCK_DELAY=0.2` changes how fast the mock agent "thinks" (seconds per tool call; default 0.45).
 
 ## Project layout
@@ -41,13 +59,14 @@ Options:
 ```
 backend/
   app/
-    main.py            API routes (search, plan, replan, approve, book, guardrail log)
+    main.py            API routes (areas, search, trips, calendar, book, guardrail log)
     schemas.py         Request/response models: the contract
-    phase1.py          <- Phase 1 team plugs in semantic search here
-    phase2.py          <- Phase 2 team plugs in the agent here
+    phase1.py          Connects to Final Project/phase1/search.py (real search)
+    phase2.py          Picks the real or mock Phase 2 engine
+    phase2_real.py     Runs Final Project/phase2/planner.py: trip sessions, pause/resume, feed events
     guardrails.py      No-purchase, approval gate, and budget checks
     calendar_utils.py  Google Calendar links and .ics export
-    mock/              Mock search, mock agent, SLC places dataset
+    mock/              Mock agent and mock trip sessions (use real Phase 1 results), old keyword mock
 frontend/
   src/
     App.tsx            Page layout and state
@@ -56,11 +75,13 @@ frontend/
     components/        Form, Discover results, Itinerary, Map, Agent feed, Approval, Replan
 ```
 
-## Demo script (about 3 minutes)
+## Demo script (about 4 minutes)
 
-1. **Discover tab:** pick vibes and food, then press *Find places*. Point out the scores, the "why it matched" chips, and the map. That's Phase 1, with no LLM needed.
-2. **Plan my day tab:** press *Plan my day*. Narrate the live agent feed: weather, then search, then hours checks, then travel times.
-3. Point to the red **no_purchases** guardrail row: the agent tried to buy tickets and middleware blocked it. Click *Have DayMaker buy tickets* on a ticketed stop to show it again from the UI.
-4. Click **Forecast turned to rain**. Outdoor stops get swapped for indoor ones (marked "new"), and the plan goes back to *Draft* for re-approval.
-5. Click **Approve and add to calendar**. Calendar links and the .ics file appear only after approval.
-6. Optionally open `http://localhost:8000/api/guardrails/log` to show the logged evidence.
+Start Ollama before the demo, and run one plan beforehand so the model is loaded.
+
+1. **Discover tab:** pick an area (say *Salt Lake County*), vibes and food, then press *Find places*. Point out the "Filtered out first" counts (closed that day, over budget, outside area), the meaning and keyword scores, and the map. That's Phase 1, with no LLM.
+2. **Plan my day tab:** press *Plan my day*. Narrate the live feed: geocode and weather, Phase 1 search, the LLM's pick (with its latency), drive times, the `plan_validator` guardrail, and the web checks.
+3. **Approval step 1:** the plan pauses for the traveler. Try *Revise* with a request, or a replan button (*Running late*, *Forecast turned to rain*, *Place is closed*), and show the changed stops marked "new".
+4. **Approval step 2:** approve the plan, then approve or reject each mock hold and the calendar add. Reject one to show it's skipped.
+5. **Result:** mock hold codes ("no payment taken"), calendar links, and the .ics download. Click *Have DayMaker buy tickets* on a ticketed stop to show the no-purchase guardrail block it.
+6. Optionally open `http://localhost:8000/api/guardrails/log` and the LangSmith trace for evidence.

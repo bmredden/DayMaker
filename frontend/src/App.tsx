@@ -7,14 +7,16 @@ import AgentFeed from './components/AgentFeed'
 import ReplanPanel from './components/ReplanPanel'
 import ApprovalPanel from './components/ApprovalPanel'
 import TripMap, { type MapPoint } from './components/TripMap'
-import { approvePlan, searchPlaces, streamPlan, streamReplan } from './api'
+import { decideActions, replanTrip, reviewTrip, searchPlaces, startTrip } from './api'
 import { nextSaturday } from './format'
-import type { AgentEvent, ApproveResponse, Itinerary, ReplanTrigger, SearchResponse, TripPreferences } from './types'
+import type {
+  ActionRequest, AgentEvent, BookingResult, Decision, Itinerary, ReplanTrigger, SearchResponse, TripPreferences, TripStage,
+} from './types'
 
 type Mode = 'discover' | 'plan'
 
 const DEFAULT_PREFS: TripPreferences = {
-  area: 'Salt Lake City, UT',
+  area: 'Anywhere',
   date: nextSaturday(),
   start_time: '09:00',
   end_time: '21:00',
@@ -24,28 +26,34 @@ const DEFAULT_PREFS: TripPreferences = {
   food_prefs: [],
   transport: 'driving',
   notes: '',
+  kids: false,
+  indoor_only: false,
 }
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('plan')
   const [prefs, setPrefs] = useState<TripPreferences>(DEFAULT_PREFS)
-  const [health, setHealth] = useState<{ phase1_mock: boolean; phase2_mock: boolean } | null>(null)
+  const [health, setHealth] = useState<{ phase1_mock: boolean; phase2_mock: boolean } | null | undefined>(undefined)
 
   // Phase 1
   const [search, setSearch] = useState<SearchResponse | null>(null)
   const [searching, setSearching] = useState(false)
   const [searchErr, setSearchErr] = useState<string | null>(null)
 
-  // Phase 2
+  // Phase 2 (a trip session that pauses twice for the traveler)
   const [events, setEvents] = useState<AgentEvent[]>([])
   const [itinerary, setItinerary] = useState<Itinerary | null>(null)
   const [newStopIds, setNewStopIds] = useState<Set<string>>(new Set())
   const [running, setRunning] = useState(false)
   const [planErr, setPlanErr] = useState<string | null>(null)
-  const [approval, setApproval] = useState<ApproveResponse | null>(null)
-  const [approving, setApproving] = useState(false)
+  const [tripId, setTripId] = useState<string | null>(null)
+  const [stage, setStage] = useState<TripStage>('idle')
+  const [requests, setRequests] = useState<ActionRequest[]>([])
+  const [booking, setBooking] = useState<BookingResult | null>(null)
+  const [cancelled, setCancelled] = useState('')
   const [activeStop, setActiveStop] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const itinRef = useRef<Itinerary | null>(null)
 
   useEffect(() => {
     fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => setHealth(null))
@@ -63,61 +71,83 @@ export default function App() {
     }
   }
 
-  async function runAgent(start: (onEvent: (e: AgentEvent) => void, signal: AbortSignal) => Promise<void>, previous: Itinerary | null) {
+  /** Runs one streamed step of the trip and updates state from its events. */
+  async function runStep(step: (onEvent: (e: AgentEvent) => void, signal: AbortSignal) => Promise<void>) {
     abortRef.current?.abort()
     const ctrl = new AbortController()
     abortRef.current = ctrl
     setRunning(true)
+    setStage('running')
     setPlanErr(null)
-    setApproval(null)
-    const oldIds = new Set(previous?.stops.map((s) => s.place.id) ?? [])
+    const before = itinRef.current
+    let paused = false
     try {
-      await start((ev) => {
+      await step((ev) => {
         setEvents((list) => [...list, ev])
-        if (ev.type === 'itinerary') {
-          setItinerary(ev.itinerary)
-          setNewStopIds(previous ? new Set(ev.itinerary.stops.map((s) => s.place.id).filter((id) => !oldIds.has(id))) : new Set())
+        switch (ev.type) {
+          case 'session':
+            setTripId(ev.trip_id)
+            break
+          case 'itinerary': {
+            const oldIds = new Set(before?.stops.map((s) => s.place.id) ?? [])
+            itinRef.current = ev.itinerary
+            setItinerary(ev.itinerary)
+            setNewStopIds(before ? new Set(ev.itinerary.stops.map((s) => s.place.id).filter((id) => !oldIds.has(id))) : new Set())
+            break
+          }
+          case 'awaiting':
+            paused = true
+            setStage(ev.stage)
+            setRequests(ev.requests ?? [])
+            break
+          case 'booking':
+            paused = true
+            setBooking(ev)
+            setStage('booked')
+            if (ev.calendar_events.length && itinRef.current) {
+              itinRef.current = { ...itinRef.current, status: 'approved' }
+              setItinerary(itinRef.current)
+            }
+            break
+          case 'cancelled':
+            paused = true
+            setCancelled(ev.message)
+            setStage('cancelled')
+            break
+          case 'error':
+            setPlanErr(ev.message)
+            break
         }
-        if (ev.type === 'error') setPlanErr(ev.message)
       }, ctrl.signal)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setPlanErr(`Agent failed: ${(e as Error).message}. Is the backend running on port 8000?`)
     } finally {
       setRunning(false)
+      if (!paused) setStage((s) => (s === 'running' ? (itinRef.current ? 'review' : 'idle') : s))
     }
   }
 
   function runPlan() {
     setEvents([])
     setItinerary(null)
-    runAgent((on, sig) => streamPlan(prefs, on, sig), null)
+    itinRef.current = null
+    setBooking(null)
+    setTripId(null)
+    runStep((on, sig) => startTrip(prefs, on, sig))
+  }
+
+  function review(action: 'approve' | 'revise' | 'cancel', feedback = '') {
+    if (tripId) runStep((on, sig) => reviewTrip(tripId, action, feedback, on, sig))
+  }
+
+  function decide(decisions: Decision[]) {
+    if (tripId) runStep((on, sig) => decideActions(tripId, decisions, on, sig))
   }
 
   function runReplan(trigger: ReplanTrigger) {
-    if (!itinerary) return
-    const current = itinerary
-    runAgent((on, sig) => streamReplan(prefs, current, trigger, on, sig), current)
-  }
-
-  async function approve() {
-    if (!itinerary) return
-    setApproving(true)
-    try {
-      const res = await approvePlan(itinerary, true)
-      setApproval(res)
-      setItinerary({ ...itinerary, status: 'approved' })
-    } catch (e) {
-      setPlanErr((e as Error).message)
-    } finally {
-      setApproving(false)
-    }
-  }
-
-  async function reject(feedback: string) {
-    if (!itinerary) return
-    const res = await approvePlan(itinerary, false, feedback).catch(() => null)
-    setApproval(res)
-    if (feedback) runReplan({ type: 'custom', details: { message: feedback } })
+    if (!tripId) return
+    setBooking(null)
+    runStep((on, sig) => replanTrip(tripId, trigger, on, sig))
   }
 
   const stopPoints: MapPoint[] = useMemo(
@@ -149,8 +179,8 @@ export default function App() {
           </button>
         </nav>
         {mock && (
-          <span className="mock-pill" title="Backend is serving mock Phase 1/2 responses. Set DAYMAKER_MOCK=0 once the real engines are wired up.">
-            <FlaskConical size={13} /> Mock data
+          <span className="mock-pill" title="Mock responses are on for this phase. See README for the DAYMAKER_PHASE1_MOCK / DAYMAKER_PHASE2_MOCK switches.">
+            <FlaskConical size={13} /> {health!.phase1_mock && health!.phase2_mock ? 'Mock data' : health!.phase2_mock ? 'Phase 2 is mock' : 'Phase 1 is mock'}
           </span>
         )}
         {health === null && <span className="mock-pill bad">Backend offline</span>}
@@ -172,18 +202,31 @@ export default function App() {
                   <div className="card empty">
                     <h3>Phase 2: Plan my day</h3>
                     <p className="muted">
-                      Press <b>Plan my day</b>. The agent checks the weather, searches for places that match, verifies hours on the
-                      web, works out travel times, and builds a full itinerary. You approve it before anything goes on your calendar,
-                      and it never buys anything.
+                      Press <b>Plan my day</b>. The agent checks the weather, searches for places that match, works out travel
+                      times, checks hours on the web, and builds a full itinerary. You approve the plan, then each mock reservation
+                      hold and the calendar add. It never buys anything.
                     </p>
                   </div>
                 )}
-                {!itinerary && running && <div className="card empty"><div className="spinner" /> The agent is building your day…</div>}
+                {!itinerary && running && (
+                  <div className="card empty">
+                    <div className="spinner" /> The agent is building your day…
+                    {health && !health.phase2_mock && <p className="muted small">With the local model this usually takes 1–3 minutes.</p>}
+                  </div>
+                )}
                 {itinerary && (
                   <>
                     <ItineraryView itinerary={itinerary} activeId={activeStop} onSelect={setActiveStop} newStopIds={newStopIds} />
-                    <ApprovalPanel itinerary={itinerary} busy={running || approving} result={approval} onApprove={approve} onReject={reject} />
-                    <ReplanPanel key={`${itinerary.plan_id}-${itinerary.version}`} itinerary={itinerary} busy={running} onReplan={runReplan} />
+                    {running && (
+                      <div className="card working">
+                        <div className="spinner" />
+                        <span>The agent is working. Follow along in the activity feed.</span>
+                      </div>
+                    )}
+                    <ApprovalPanel stage={stage} busy={running} requests={requests} booking={booking} cancelledMessage={cancelled} onReview={review} onDecide={decide} />
+                    {(stage === 'review' || stage === 'booked') && (
+                      <ReplanPanel key={`${itinerary.plan_id}-${itinerary.version}`} itinerary={itinerary} busy={running} onReplan={runReplan} />
+                    )}
                   </>
                 )}
               </section>

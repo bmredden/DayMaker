@@ -11,6 +11,9 @@ from urllib.parse import urlencode
 
 from .schemas import CalendarEvent, Itinerary
 
+# plan_id -> itinerary the traveler approved. Only these can be exported as .ics.
+APPROVED: dict[str, Itinerary] = {}
+
 
 def _dt(date: str, hhmm: str) -> datetime:
     return datetime.strptime(f"{date} {hhmm}", "%Y-%m-%d %H:%M")

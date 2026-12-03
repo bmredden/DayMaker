@@ -5,7 +5,9 @@ DayMaker API. Run from the backend/ folder:
 from __future__ import annotations
 
 import json
+import threading
 import time
+import uuid
 from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException
@@ -13,10 +15,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import phase1, phase2
-from .calendar_utils import build_ics, create_calendar_events
+from .calendar_utils import APPROVED, build_ics
 from .guardrails import check_tool_call
 from .schemas import (
-    ApproveRequest, ApproveResponse, BookRequest, GuardrailResponse, Itinerary, ReplanRequest,
+    ActionsRequest, AreaGroup, BookRequest, GuardrailResponse, ReplanTrigger, ReviewRequest,
     SearchResponse, TripPreferences,
 )
 
@@ -28,7 +30,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-APPROVED: dict[str, Itinerary] = {}       # plan_id -> approved itinerary
 GUARDRAIL_LOG: list[dict] = []            # evidence that guardrails fire
 
 
@@ -36,17 +37,44 @@ def _log_guardrail(ev: dict) -> None:
     GUARDRAIL_LOG.append({"ts": time.time(), **{k: v for k, v in ev.items() if k != "type"}})
 
 
+_WARM = {"ready": phase1.USE_MOCK, "error": None}
+
+
+def _warm_up() -> None:
+    try:
+        phase1.warm_up()
+        _WARM["ready"] = True
+    except Exception as e:  # report it on /api/health instead of crashing the server
+        _WARM["error"] = f"{type(e).__name__}: {e}"
+
+
+@app.on_event("startup")
+def _start_warm_up() -> None:
+    # Loading the embedding model takes a few seconds; do it in the background
+    # so the server starts right away and the first search is still fast.
+    threading.Thread(target=_warm_up, daemon=True).start()
+
+
 @app.get("/api/health")
 def health():
-    return {"ok": True, "phase1_mock": phase1.USE_MOCK, "phase2_mock": phase2.USE_MOCK}
+    return {"ok": True, "phase1_mock": phase1.USE_MOCK, "phase2_mock": phase2.USE_MOCK,
+            "phase1_ready": _WARM["ready"], "phase1_error": _WARM["error"]}
 
 
 # ---------- Phase 1 ----------
+
+@app.get("/api/areas", response_model=list[AreaGroup])
+def areas():
+    """Regions and areas the search covers (for the area dropdown)."""
+    return phase1.list_areas()
+
 
 @app.post("/api/search", response_model=SearchResponse)
 def search(prefs: TripPreferences):
     try:
         return phase1.search_places(prefs)
+    except ValueError as e:  # e.g. end time before start time
+        raise HTTPException(422, str(e))
     except NotImplementedError as e:
         raise HTTPException(501, str(e))
 
@@ -63,39 +91,50 @@ async def _ndjson(gen: AsyncIterator[dict]) -> AsyncIterator[bytes]:
         yield (json.dumps({"type": "error", "message": f"{type(e).__name__}: {e}"}) + "\n").encode()
 
 
-@app.post("/api/plan")
-async def plan(prefs: TripPreferences):
-    return StreamingResponse(_ndjson(phase2.plan_day(prefs)), media_type="application/x-ndjson")
+def _trip_stream(gen: AsyncIterator[dict]) -> StreamingResponse:
+    return StreamingResponse(_ndjson(gen), media_type="application/x-ndjson")
 
 
-@app.post("/api/replan")
-async def replan(req: ReplanRequest):
-    return StreamingResponse(_ndjson(phase2.replan(req)), media_type="application/x-ndjson")
+def _require(trip_id: str, *stages: str) -> None:
+    if not phase2.has_trip(trip_id):
+        raise HTTPException(404, "Unknown trip. Start a new plan.")
+    if stages and phase2.stage(trip_id) not in stages:
+        raise HTTPException(409, f"Trip is '{phase2.stage(trip_id)}', expected one of: {', '.join(stages)}.")
 
 
-# ---------- Human-in-the-loop approval gate ----------
+@app.post("/api/trips")
+async def start_trip(prefs: TripPreferences):
+    """Plan a day. Streams events and ends paused at stage 'review' (the first approval)."""
+    trip_id = f"trip_{uuid.uuid4().hex[:8]}"
 
-@app.post("/api/approve", response_model=ApproveResponse)
-def approve(req: ApproveRequest):
-    itin = req.itinerary
-    if not req.approved:
-        _log_guardrail({"name": "hitl_calendar_gate", "action": "rejected",
-                        "message": f"Traveler rejected plan {itin.plan_id} v{itin.version}. Nothing written."})
-        return ApproveResponse(plan_id=itin.plan_id, status="rejected",
-                               message="Plan rejected. Nothing was added to your calendar.")
+    async def gen():
+        yield {"type": "session", "trip_id": trip_id, "engine": "mock" if phase2.USE_MOCK else "phase2"}
+        async for e in phase2.engine.start(trip_id, prefs):
+            yield e
+    return _trip_stream(gen())
 
-    gate = check_tool_call("create_calendar_events", approved=True)
-    _log_guardrail({"name": "hitl_calendar_gate", "action": "approved",
-                    "message": f"{req.approver} approved plan {itin.plan_id} v{itin.version}. {gate.message}"})
-    itin = itin.model_copy(update={"status": "approved"})
-    APPROVED[itin.plan_id] = itin
-    return ApproveResponse(
-        plan_id=itin.plan_id,
-        status="approved",
-        calendar_events=create_calendar_events(itin),
-        ics_url=f"/api/calendar/{itin.plan_id}.ics",
-        message=f"Approved. {len(itin.stops)} events ready for your calendar.",
-    )
+
+@app.post("/api/trips/{trip_id}/review")
+async def review_trip(trip_id: str, body: ReviewRequest):
+    """HITL #1: approve / revise / cancel the plan."""
+    _require(trip_id, "review")
+    _log_guardrail({"name": "hitl_plan_review", "action": body.action,
+                    "message": f"Traveler chose '{body.action}' on {trip_id}" + (f": {body.feedback}" if body.feedback else "")})
+    return _trip_stream(phase2.engine.review(trip_id, body.action, body.feedback))
+
+
+@app.post("/api/trips/{trip_id}/actions")
+async def decide_actions(trip_id: str, body: ActionsRequest):
+    """HITL #2: approve / reject each mock hold and the calendar add, in order."""
+    _require(trip_id, "actions")
+    return _trip_stream(phase2.engine.decide(trip_id, [d.model_dump() for d in body.decisions]))
+
+
+@app.post("/api/trips/{trip_id}/replan")
+async def replan_trip(trip_id: str, trigger: ReplanTrigger):
+    """Something changed (rain, running late, closed stop, or a free-text request)."""
+    _require(trip_id, "review", "booked")
+    return _trip_stream(phase2.engine.replan(trip_id, trigger))
 
 
 @app.get("/api/calendar/{plan_id}.ics")

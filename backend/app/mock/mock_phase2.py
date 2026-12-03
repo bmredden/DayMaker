@@ -22,7 +22,7 @@ from ..guardrails import check_budget, check_tool_call
 from ..schemas import (
     Itinerary, Place, ReplanRequest, SearchResult, Stop, Travel, TripPreferences, Weather,
 )
-from .mock_phase1 import build_query_text, mock_search
+from .. import phase1 as P1
 
 DELAY = float(os.getenv("DAYMAKER_MOCK_DELAY", "0.45"))
 
@@ -81,6 +81,16 @@ def mock_weather(date: str, force: Optional[str] = None) -> Weather:
         "snow": "Snow showers through the afternoon",
     }.get(cond, cond.title())
     return Weather(condition=cond, summary=summary, high_f=high, low_f=high - 16, precip_chance=precip)
+
+
+def _place_name(area: str) -> str:
+    return "northern Utah" if area in ("", P1.ANYWHERE) else area.split(",")[0]
+
+
+def _candidates(prefs: TripPreferences) -> tuple[str, list[SearchResult]]:
+    """Phase 1 search (real or mock, whichever is switched on)."""
+    resp = P1.search_places(prefs, limit=80)
+    return resp.query_text, resp.results
 
 
 def is_bad_weather(w: Weather) -> bool:
@@ -200,7 +210,7 @@ def build_itinerary(
             travel_from_prev=tr,
             est_cost=c.est_cost,
             notes=" ".join(notes),
-            booking_url=(f"https://www.google.com/search?q={quote_plus(c.name + ' Salt Lake City tickets reservations')}"
+            booking_url=(f"https://www.google.com/search?q={quote_plus(c.name + ' ' + (c.area or 'Utah') + ' tickets reservations')}"
                          if c.booking_required else ""),
         ))
         spent += c.est_cost
@@ -214,7 +224,7 @@ def build_itinerary(
         plan_id=plan_id, version=version, date=prefs.date, area=prefs.area, weather=weather,
         stops=stops, total_cost=round(spent, 2), budget=prefs.budget, party_size=prefs.party_size,
         warnings=warnings,
-        summary=f"A {vibe_txt} day in {prefs.area.split(',')[0]} with {len(stops)} stops, "
+        summary=f"A {vibe_txt} day in {_place_name(prefs.area)} with {len(stops)} stops, "
                 f"about ${spent:.0f} per person.",
     )
 
@@ -277,7 +287,7 @@ async def mock_plan_day(prefs: TripPreferences) -> AsyncIterator[dict]:
     t0 = time.time()
     n = [0]
     plan_id = f"plan_{uuid.uuid4().hex[:8]}"
-    yield _ev("status", message=f"Planning your day in {prefs.area} on {prefs.date}.")
+    yield _ev("status", message=f"Planning your day in {_place_name(prefs.area)} on {prefs.date}.")
     yield _ev("thought", message="First I'll check the forecast, since that decides indoor vs. outdoor stops.")
 
     weather = mock_weather(prefs.date)
@@ -286,9 +296,8 @@ async def mock_plan_day(prefs: TripPreferences) -> AsyncIterator[dict]:
         yield e
     n[0] += 1
 
-    q = build_query_text(prefs)
-    cands = mock_search(prefs)
-    async for e in _tool("semantic_search", {"query": q, "k": len(cands)},
+    q, cands = await asyncio.to_thread(_candidates, prefs)
+    async for e in _tool("semantic_search", {"query": q, "area": prefs.area, "k": len(cands)},
                          {"count": len(cands), "top": [c.name for c in cands[:5]]},
                          f"{len(cands)} candidates. Top: {', '.join(c.name for c in cands[:3])}"):
         yield e
@@ -361,8 +370,8 @@ async def mock_replan(req: ReplanRequest) -> AsyncIterator[dict]:
             weather = weather.model_copy(update={"precip_chance": 70})
         keep = set()
 
-    cands = mock_search(prefs)
-    async for e in _tool("semantic_search", {"query": build_query_text(prefs), "k": len(cands)},
+    q, cands = await asyncio.to_thread(_candidates, prefs)
+    async for e in _tool("semantic_search", {"query": q, "area": prefs.area, "k": len(cands)},
                          {"count": len(cands)}, f"{len(cands)} candidates re-ranked"):
         yield e
     n[0] += 1

@@ -3,7 +3,7 @@
 export type Transport = 'driving' | 'transit' | 'walking'
 
 export interface TripPreferences {
-  area: string
+  area: string // "Anywhere", a region ("Utah County"), or an area ("Park City"); see /api/areas
   date: string // YYYY-MM-DD
   start_time: string // HH:MM
   end_time: string
@@ -13,6 +13,13 @@ export interface TripPreferences {
   food_prefs: string[]
   transport: Transport
   notes: string
+  kids: boolean
+  indoor_only: boolean
+}
+
+export interface AreaGroup {
+  region: string
+  areas: string[]
 }
 
 export interface Place {
@@ -36,10 +43,16 @@ export interface Place {
   meals: string[]
   booking_required: boolean
   url: string
+  area?: string
+  region?: string
+  kid_friendly?: boolean
+  hotel_partner?: boolean
 }
 
 export interface SearchResult extends Place {
   score: number
+  semantic_score?: number | null
+  keyword_score?: number | null
   match_reasons: string[]
 }
 
@@ -48,6 +61,7 @@ export interface SearchResponse {
   engine: string
   took_ms: number
   query_text: string
+  filtered_out?: Record<string, number>
 }
 
 export interface Weather {
@@ -120,8 +134,43 @@ export interface GuardrailResponse {
   safe_alternative: string
 }
 
-// ---- Streamed agent events (NDJSON from /api/plan and /api/replan) ----
+// ---- Trip session (Phase 2 pauses for the traveler twice) ----
+export type TripStage = 'idle' | 'running' | 'review' | 'actions' | 'booked' | 'cancelled'
+
+export interface ActionRequest {
+  id: string
+  tool: string // mock_book | add_itinerary_to_calendar
+  args: Record<string, unknown>
+  description: string
+  allowed: string[]
+}
+
+export interface Hold {
+  code: string
+  stop: string
+  time: string
+  party_size: number
+}
+
+export interface BookingResult {
+  holds: Hold[]
+  calendar_events: CalendarEvent[]
+  ics_url: string
+  report: string
+  model?: string
+}
+
+export interface Decision {
+  type: 'approve' | 'reject'
+  message?: string
+}
+
+// ---- Streamed agent events (NDJSON from /api/trips...) ----
 export type AgentEvent =
+  | { type: 'session'; trip_id: string; engine: string; ts?: number }
+  | { type: 'awaiting'; trip_id: string; stage: 'review' | 'actions'; requests?: ActionRequest[]; ts?: number }
+  | ({ type: 'booking'; ts?: number } & BookingResult)
+  | { type: 'cancelled'; message: string; ts?: number }
   | { type: 'status'; message: string; ts?: number }
   | { type: 'thought'; message: string; ts?: number }
   | { type: 'tool_call'; id: string; tool: string; input: Record<string, unknown>; ts?: number }

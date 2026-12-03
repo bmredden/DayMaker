@@ -1,5 +1,5 @@
 import type {
-  AgentEvent, ApproveResponse, GuardrailResponse, Itinerary, ReplanTrigger, SearchResponse, TripPreferences,
+  AgentEvent, AreaGroup, Decision, GuardrailResponse, ReplanTrigger, SearchResponse, TripPreferences,
 } from './types'
 
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
@@ -13,6 +13,13 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
     throw new Error((data as { detail?: string }).detail || `Request failed (${res.status})`)
   }
   return data as T
+}
+
+/** Regions and areas Phase 1 covers, for the area dropdown. */
+export const fetchAreas = async (): Promise<AreaGroup[]> => {
+  const res = await fetch('/api/areas')
+  if (!res.ok) throw new Error(`Request failed (${res.status})`)
+  return res.json()
 }
 
 /** Phase 1: semantic search over local places. */
@@ -47,19 +54,23 @@ async function streamEvents(path: string, body: unknown, onEvent: (e: AgentEvent
   if (buf.trim()) onEvent(JSON.parse(buf) as AgentEvent)
 }
 
-/** Phase 2: agent builds the itinerary, streaming its steps. */
-export const streamPlan = (prefs: TripPreferences, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) =>
-  streamEvents('/api/plan', prefs, onEvent, signal)
+type OnEvent = (e: AgentEvent) => void
 
-/** Phase 2: agent replans after a change (weather, running late, closure, custom request). */
-export const streamReplan = (
-  prefs: TripPreferences, itinerary: Itinerary, trigger: ReplanTrigger,
-  onEvent: (e: AgentEvent) => void, signal?: AbortSignal,
-) => streamEvents('/api/replan', { prefs, itinerary, trigger }, onEvent, signal)
+/** Phase 2: start a trip. Streams the agent's steps and ends paused for review. */
+export const startTrip = (prefs: TripPreferences, onEvent: OnEvent, signal?: AbortSignal) =>
+  streamEvents('/api/trips', prefs, onEvent, signal)
 
-/** Human-in-the-loop gate: only after this succeeds are calendar events produced. */
-export const approvePlan = (itinerary: Itinerary, approved: boolean, feedback = '') =>
-  postJSON<ApproveResponse>('/api/approve', { itinerary, approved, approver: 'traveler', feedback })
+/** HITL #1: approve / revise / cancel the plan. */
+export const reviewTrip = (tripId: string, action: 'approve' | 'revise' | 'cancel', feedback: string, onEvent: OnEvent, signal?: AbortSignal) =>
+  streamEvents(`/api/trips/${tripId}/review`, { action, feedback }, onEvent, signal)
+
+/** HITL #2: approve / reject each mock hold and the calendar add (same order as the requests). */
+export const decideActions = (tripId: string, decisions: Decision[], onEvent: OnEvent, signal?: AbortSignal) =>
+  streamEvents(`/api/trips/${tripId}/actions`, { decisions }, onEvent, signal)
+
+/** Something changed: rain, running late, a closed stop, or a free-text request. */
+export const replanTrip = (tripId: string, trigger: ReplanTrigger, onEvent: OnEvent, signal?: AbortSignal) =>
+  streamEvents(`/api/trips/${tripId}/replan`, trigger, onEvent, signal)
 
 /** Always blocked by the backend guardrail; used to show the guardrail working. */
 export const attemptBooking = (plan_id: string, stop_id: string) =>

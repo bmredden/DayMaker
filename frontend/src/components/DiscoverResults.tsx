@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Clock, MapPin, Utensils, Mountain, Home, Sun } from 'lucide-react'
+import { Clock, MapPin, Utensils, Mountain, Home, Sun, ShieldCheck } from 'lucide-react'
 import type { SearchResponse } from '../types'
 import TripMap, { type MapPoint } from './TripMap'
 import { fmtTime, money, priceLevel } from '../format'
@@ -20,6 +20,8 @@ export default function DiscoverResults({ data, busy, error }: Props) {
     () => (data?.results ?? []).filter((r) => filter === 'all' || r.category === filter).slice(0, 15),
     [data, filter],
   )
+  // Bars are relative to the best match in this list; the label shows Phase 1's raw score.
+  const top = Math.max(0.01, ...results.map((r) => r.score))
   const points: MapPoint[] = useMemo(
     () => results.map((r, i) => ({ id: r.id, lat: r.lat, lng: r.lng, label: String(i + 1), title: r.name, subtitle: r.subcategory, kind: r.category })),
     [results],
@@ -31,8 +33,8 @@ export default function DiscoverResults({ data, busy, error }: Props) {
       <div className="card empty">
         <h3>Phase 1: Discover</h3>
         <p className="muted">
-          Set your preferences and press <b>Find places</b>. DayMaker runs a semantic search over local places and ranks the
-          ones that best match your vibe, food, and budget.
+          Set your preferences and press <b>Find places</b>. DayMaker first removes places that are closed that day or season,
+          over budget, or outside your area, then ranks the rest by meaning and keyword match to your vibe and food.
         </p>
       </div>
     )
@@ -47,6 +49,14 @@ export default function DiscoverResults({ data, busy, error }: Props) {
             <p className="muted small">
               Query: “{data!.query_text}” · {data!.results.length} results · {data!.took_ms} ms · engine: <code>{data!.engine}</code>
             </p>
+            {data!.filtered_out && Object.keys(data!.filtered_out).length > 0 && (
+              <div className="dropped" title="Places removed by Phase 1's hard filters before ranking">
+                <ShieldCheck size={14} /> Filtered out first:
+                {Object.entries(data!.filtered_out).sort((a, b) => b[1] - a[1]).map(([why, n]) => (
+                  <span key={why} className="drop-chip">{n} {why}</span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="seg small">
             {(['all', 'activity', 'food'] as Filter[]).map((f) => (
@@ -70,9 +80,9 @@ export default function DiscoverResults({ data, busy, error }: Props) {
             <div className="result-body">
               <div className="result-top">
                 <h3>{r.name}</h3>
-                <div className="score" title="Relevance score">
-                  <div className="score-bar"><span style={{ width: `${Math.round(r.score * 100)}%` }} /></div>
-                  {Math.round(r.score * 100)}%
+                <div className="score" title="Phase 1 score: 0.7 × meaning match + 0.3 × keyword match">
+                  <div className="score-bar"><span style={{ width: `${Math.round((r.score / top) * 100)}%` }} /></div>
+                  {r.score.toFixed(2)}
                 </div>
               </div>
               <div className="meta">
@@ -82,7 +92,7 @@ export default function DiscoverResults({ data, busy, error }: Props) {
                 <span>{r.indoor ? <Home size={13} /> : <Sun size={13} />} {r.indoor ? 'Indoor' : 'Outdoor'}</span>
               </div>
               <p>{r.description}</p>
-              <p className="muted small"><MapPin size={12} /> {r.address}</p>
+              <p className="muted small"><MapPin size={12} /> {r.area ? `${r.area}${r.region ? ` · ${r.region}` : ''}` : r.address}</p>
               {r.match_reasons.length > 0 && (
                 <div className="reasons">
                   {r.match_reasons.map((m) => <span key={m} className="reason">{m}</span>)}

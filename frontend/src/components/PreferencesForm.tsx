@@ -1,5 +1,7 @@
-import { Car, Bus, Footprints, Search, Sparkles } from 'lucide-react'
-import type { TripPreferences, Transport } from '../types'
+import { useEffect, useState } from 'react'
+import { Car, Bus, Footprints, Search, Sparkles, Baby, Home } from 'lucide-react'
+import { fetchAreas } from '../api'
+import type { AreaGroup, TripPreferences, Transport } from '../types'
 
 const VIBES = ['relaxed', 'adventurous', 'romantic', 'family', 'cultural', 'artsy', 'nature', 'nightlife', 'quirky', 'local', 'educational', 'historic']
 const FOODS = ['vegetarian', 'vegan', 'gluten-free', 'mexican', 'italian', 'japanese', 'mediterranean', 'burgers', 'breakfast', 'dessert']
@@ -18,6 +20,11 @@ interface Props {
 }
 
 export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit }: Props) {
+  const [areas, setAreas] = useState<AreaGroup[]>([])
+  useEffect(() => {
+    fetchAreas().then(setAreas).catch(() => setAreas([]))
+  }, [])
+
   const set = <K extends keyof TripPreferences>(k: K, v: TripPreferences[K]) => onChange({ ...prefs, [k]: v })
   const toggle = (k: 'vibes' | 'food_prefs', v: string) =>
     set(k, prefs[k].includes(v) ? prefs[k].filter((x) => x !== v) : [...prefs[k], v])
@@ -34,7 +41,15 @@ export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit 
 
       <label className="field">
         <span>Area</span>
-        <input value={prefs.area} onChange={(e) => set('area', e.target.value)} placeholder="City or neighborhood" required />
+        <select value={prefs.area} onChange={(e) => set('area', e.target.value)}>
+          <option value="Anywhere">Anywhere (all regions)</option>
+          {areas.map((g) => (
+            <optgroup key={g.region} label={g.region}>
+              <option value={g.region}>All of {g.region}</option>
+              {g.areas.map((a) => <option key={a} value={a}>{a}</option>)}
+            </optgroup>
+          ))}
+        </select>
       </label>
 
       <div className="row">
@@ -75,6 +90,15 @@ export default function PreferencesForm({ prefs, onChange, mode, busy, onSubmit 
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="toggles">
+        <button type="button" className={`chip ${prefs.kids ? 'on' : ''}`} aria-pressed={prefs.kids} onClick={() => set('kids', !prefs.kids)}>
+          <Baby size={14} /> With kids
+        </button>
+        <button type="button" className={`chip ${prefs.indoor_only ? 'on' : ''}`} aria-pressed={prefs.indoor_only} onClick={() => set('indoor_only', !prefs.indoor_only)}>
+          <Home size={14} /> Indoor only
+        </button>
       </div>
 
       <div className="field">

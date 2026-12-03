@@ -143,6 +143,10 @@ input[type='range'] { padding: 0; accent-color: var(--accent); border: 0; }
 .btn.block { width: 100%; padding: 12px; }
 
 /* ---------- discover ---------- */
+.toggles { display: flex; gap: 6px; flex-wrap: wrap; }
+.toggles .chip { display: inline-flex; align-items: center; gap: 5px; }
+.dropped { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.8rem; color: var(--muted); }
+.drop-chip { padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--text); }
 .discover { display: flex; flex-direction: column; gap: 14px; }
 .results-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .result-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
@@ -219,6 +223,15 @@ input[type='range'] { padding: 0; accent-color: var(--accent); border: 0; }
 .approval-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .cal-list { list-style: none; padding: 0; margin: 12px 0 16px; display: flex; flex-direction: column; gap: 6px; }
 .cal-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: var(--surface-2); border-radius: 9px; font-size: 0.88rem; }
+.working { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.working .spinner { margin: 0; flex: 0 0 auto; }
+.sub-title { font-size: 0.85rem; font-weight: 600; color: var(--muted); margin: 14px 0 0; }
+.action-list { list-style: none; padding: 0; margin: 0 0 14px; display: flex; flex-direction: column; gap: 8px; }
+.action-list li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.action-list li.rejected { opacity: 0.6; }
+.action-list .ficon { color: var(--accent); flex: 0 0 auto; }
+.action-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 820px) { .action-list li { flex-wrap: wrap; } }
 .replan-grid { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .inline { display: flex; gap: 8px; }
 .inline .btn { flex: 1; }

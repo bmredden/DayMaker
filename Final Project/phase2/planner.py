@@ -552,8 +552,11 @@ def book_and_schedule(state: TripState) -> dict:
     report = "\n\n".join(tool_out + [summary])
     if guardrail.blocked:
         report += "\n\nGuardrail blocked: " + "; ".join(guardrail.blocked)
+    held = sum(1 for b in T.BOOKINGS.values() if b["itinerary_id"] == itin["id"] and b.get("status") != "released")
+    calendared = bool(T.ITINERARY_REGISTRY.get(itin["id"], {}).get("calendared"))
     return {"booking_report": report, "status": "booked",
-            "log": [f"Booked: {len(to_book)} hold(s) requested; calendar step done; "
+            "log": [f"Booked: {held} of {len(to_book)} hold(s) placed; "
+                    f"calendar {'added' if calendared else 'not added'}; "
                     f"{len(guardrail.blocked)} guardrail block(s)"]}
 
 
@@ -581,6 +584,14 @@ def check_conditions(state: TripState) -> dict:
         elif d["type"] == "closed":
             updates["banned"] = sorted(set(state.get("banned", [])) | {d["name"]})
             what = f"{d['name']} closed unexpectedly"
+        elif d["type"] == "late":
+            # Running late: the day now starts N minutes after the first stop was
+            # supposed to. Re-time the same stops; if that breaks anything
+            # (past closing / past the end time), replan from the new start.
+            first = state["itinerary"]["stops"][0]["start"] if state["itinerary"]["stops"] else state["request"]["start"]
+            new_start = min_to_hm(min(hm_to_min(first) + int(d["minutes"]), 23 * 60 + 59))
+            updates["request"] = {**state["request"], "start": new_start}
+            what = f"Running {d['minutes']} min late (day now starts {new_start})"
     elif not state.get("rechecked"):
         loc = state["location"]
         live = T.get_hourly_weather(loc["lat"], loc["lon"], state["request"]["date"])
@@ -589,28 +600,41 @@ def check_conditions(state: TripState) -> dict:
             what = "Live forecast re-check"
 
     if what is None:
-        return {**updates, "issues": []}
+        return updates
 
     itin = state["itinerary"]
     probe = {**state, "weather": weather, "candidates": cands,
+             "request": updates.get("request", state["request"]),
              "banned": updates.get("banned", state.get("banned", []))}
     rescheduled = schedule({**probe, "fixed_order": True, "plan": {"stops": [{"name": s["name"], "minutes":
                     hm_to_min(s["end"]) - hm_to_min(s["start"])} for s in itin["stops"]],
                     "rationale": itin["rationale"]}})
     v = validate({**probe, **rescheduled})
     issues = v["issues"]
-    req = state["request"]
+    # Only NEW problems trigger a replan. Issues the traveler already saw at
+    # review and approved anyway (e.g. "no food stop") must not undo the booking.
+    accepted = set(state.get("issues", []))
+    new_issues = [i for i in issues if i not in accepted]
+    req = probe["request"]
     summary = T.summarize_weather(weather, hm_to_min(req["start"]) // 60, hm_to_min(req["end"]) // 60)
 
-    if issues:
+    if new_issues:
+        released = 0
         for code, b in T.BOOKINGS.items():
-            if b["itinerary_id"] == itin["id"]:
+            if b["itinerary_id"] == itin["id"] and b.get("status") != "released":
                 b["status"] = "released"
+                released += 1
+        held_note = f"{released} mock hold(s) released, " if released else ""
         return {**updates, "weather": weather, "candidates": cands, "weather_summary": summary,
                 "issues": issues, "banned": v["banned"], "replan_count": 0, "status": "replanning",
-                "log": [f"{what} -> itinerary broken, mock holds released, replanning: " + " | ".join(issues)]}
-    return {**updates, "weather": weather, "weather_summary": summary, "issues": [],
-            "log": [f"{what} -> itinerary still OK"]}
+                "log": [f"{what} -> itinerary broken, {held_note}replanning: " + " | ".join(new_issues)]}
+    if d and d["type"] == "late":  # still works, but every time moved -- keep the re-timed version
+        shifted = {**rescheduled["itinerary"], "id": itin["id"]}
+        T.ITINERARY_REGISTRY[itin["id"]] = shifted
+        return {**updates, "itinerary": shifted, "weather_summary": summary, "issues": issues,
+                "log": [f"{what} -> same stops still fit, times shifted"]}
+    return {**updates, "weather": weather, "weather_summary": summary, "issues": issues,
+            "log": [f"{what} -> itinerary still OK" + (" (no new issues)" if issues else "")]}
 
 
 def route_after_check(state: TripState) -> str:
@@ -727,7 +751,7 @@ def parse_args():
     p.add_argument("--party", type=int, default=2)
     p.add_argument("--vibe", default="artsy, relaxed, scenic")
     p.add_argument("--no-food", action="store_true")
-    p.add_argument("--simulate", help="disruption after booking: 'rain:13' or 'closed:Black Sheep Cafe'")
+    p.add_argument("--simulate", help="disruption after booking: 'rain:13', 'closed:Black Sheep Cafe' or 'late:45'")
     p.add_argument("--auto", action="store_true", help="auto-approve every HITL step (testing only)")
     return p.parse_args()
 
@@ -737,7 +761,9 @@ if __name__ == "__main__":
     disruption = None
     if a.simulate:
         kind, _, val = a.simulate.partition(":")
-        disruption = {"type": "rain", "from_hour": int(val)} if kind == "rain" else {"type": "closed", "name": val}
+        disruption = ({"type": "rain", "from_hour": int(val)} if kind == "rain"
+                      else {"type": "late", "minutes": int(val)} if kind == "late"
+                      else {"type": "closed", "name": val})
     final = run_trip(
         {"area": a.area, "date": a.date, "start": a.start, "end": a.end, "budget": a.budget,
          "party_size": a.party, "vibe": a.vibe, "food": not a.no_food},

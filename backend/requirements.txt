@@ -1,3 +1,18 @@
 fastapi
 uvicorn[standard]
 pydantic>=2
+
+# Real Phase 1 search (same as Final Project/phase1/requirements.txt)
+chromadb
+sentence-transformers
+rank_bm25
+scikit-learn
+langsmith
+
+# Real Phase 2 planner (same as Final Project/phase2/requirements.txt)
+langchain>=1.4
+langgraph>=1.2
+langchain-ollama
+python-dotenv
+requests
+ddgs

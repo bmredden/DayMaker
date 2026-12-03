@@ -1,62 +1,45 @@
 import { useState } from 'react'
-import { CalendarCheck, CalendarPlus, Download, ShieldCheck, ThumbsDown, UserCheck } from 'lucide-react'
-import type { ApproveResponse, Itinerary } from '../types'
+import {
+  CalendarCheck, CalendarPlus, Check, Download, ShieldCheck, ThumbsDown, Ticket, UserCheck, X, XCircle, CalendarDays,
+} from 'lucide-react'
+import type { ActionRequest, BookingResult, Decision, TripStage } from '../types'
 import { fmtTime } from '../format'
 
 interface Props {
-  itinerary: Itinerary
+  stage: TripStage
   busy: boolean
-  result: ApproveResponse | null
-  onApprove: () => void
-  onReject: (feedback: string) => void
+  requests: ActionRequest[]
+  booking: BookingResult | null
+  cancelledMessage: string
+  onReview: (action: 'approve' | 'revise' | 'cancel', feedback?: string) => void
+  onDecide: (decisions: Decision[]) => void
 }
 
-export default function ApprovalPanel({ itinerary, busy, result, onApprove, onReject }: Props) {
-  const [rejecting, setRejecting] = useState(false)
+/** Step 1: approve / revise / cancel the plan. */
+function ReviewStep({ busy, onReview }: Pick<Props, 'busy' | 'onReview'>) {
+  const [revising, setRevising] = useState(false)
   const [feedback, setFeedback] = useState('')
-
-  if (result?.status === 'approved' && itinerary.status === 'approved') {
-    return (
-      <div className="card approval done">
-        <h2 className="card-title"><CalendarCheck size={18} /> Approved and ready for your calendar</h2>
-        <p className="muted small">{result.message} Nothing was purchased. Bookings stay in your hands.</p>
-        <ul className="cal-list">
-          {result.calendar_events.map((e) => (
-            <li key={e.stop_id}>
-              <span><b>{fmtTime(e.start.slice(11, 16))}</b> {e.title}</span>
-              <a className="btn ghost sm" href={e.google_calendar_url} target="_blank" rel="noreferrer">
-                <CalendarPlus size={14} /> Google Calendar
-              </a>
-            </li>
-          ))}
-        </ul>
-        <a className="btn primary" href={result.ics_url}>
-          <Download size={16} /> Download all (.ics)
-        </a>
-      </div>
-    )
-  }
-
   return (
     <div className="card approval">
       <div className="gate">
         <ShieldCheck size={20} />
         <div>
-          <b>Your approval is required</b>
+          <b>Step 1 of 2: approve the plan</b>
           <p className="muted small">
-            The agent can't add anything to your calendar until you approve this plan, and it never buys tickets or makes paid
-            reservations.
+            Nothing is booked or added to your calendar until you approve. DayMaker never buys anything.
           </p>
         </div>
       </div>
-
-      {!rejecting ? (
+      {!revising ? (
         <div className="approval-actions">
-          <button className="btn primary" disabled={busy || itinerary.stops.length === 0} onClick={onApprove}>
-            <UserCheck size={16} /> Approve and add to calendar
+          <button className="btn primary" disabled={busy} onClick={() => onReview('approve')}>
+            <UserCheck size={16} /> Approve plan
           </button>
-          <button className="btn ghost" disabled={busy} onClick={() => setRejecting(true)}>
-            <ThumbsDown size={16} /> Not quite
+          <button className="btn ghost" disabled={busy} onClick={() => setRevising(true)}>
+            <ThumbsDown size={16} /> Revise
+          </button>
+          <button className="btn ghost" disabled={busy} onClick={() => onReview('cancel')}>
+            <XCircle size={16} /> Cancel
           </button>
         </div>
       ) : (
@@ -64,17 +47,120 @@ export default function ApprovalPanel({ itinerary, busy, result, onApprove, onRe
           className="ask"
           onSubmit={(e) => {
             e.preventDefault()
-            onReject(feedback.trim())
-            setRejecting(false)
+            if (!feedback.trim()) return
+            onReview('revise', feedback.trim())
+            setRevising(false)
             setFeedback('')
           }}
         >
-          <input autoFocus value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="What should change? (optional, the agent will replan)" />
-          <button className="btn primary" type="submit">Send</button>
-          <button className="btn ghost" type="button" onClick={() => setRejecting(false)}>Cancel</button>
+          <input autoFocus value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="What should change? The agent will replan." />
+          <button className="btn primary" type="submit" disabled={!feedback.trim()}>Send</button>
+          <button className="btn ghost" type="button" onClick={() => setRevising(false)}>Back</button>
         </form>
       )}
-      {result?.status === 'rejected' && <p className="muted small">{result.message}</p>}
     </div>
   )
+}
+
+/** Step 2: approve / reject each mock hold and the calendar add. */
+function ActionsStep({ busy, requests, onDecide }: Pick<Props, 'busy' | 'requests' | 'onDecide'>) {
+  const [choice, setChoice] = useState<Record<string, 'approve' | 'reject'>>(
+    () => Object.fromEntries(requests.map((r) => [r.id, 'approve'])),
+  )
+  return (
+    <div className="card approval">
+      <div className="gate">
+        <ShieldCheck size={20} />
+        <div>
+          <b>Step 2 of 2: confirm each action</b>
+          <p className="muted small">The booking agent is paused. Holds are mock reservations: no payment is taken.</p>
+        </div>
+      </div>
+      <ul className="action-list">
+        {requests.map((r) => {
+          const Icon = r.tool === 'mock_book' ? Ticket : CalendarDays
+          const label = r.tool === 'mock_book'
+            ? `Mock hold: ${String(r.args.stop_name ?? '')}${r.args.party_size ? ` for ${r.args.party_size}` : ''}`
+            : 'Add the itinerary to your calendar'
+          return (
+            <li key={r.id} className={choice[r.id] === 'reject' ? 'rejected' : ''}>
+              <Icon size={16} className="ficon" />
+              <div className="action-text">
+                <b>{label}</b>
+                <span className="muted small">{r.description}</span>
+              </div>
+              <div className="seg small">
+                <button type="button" className={choice[r.id] === 'approve' ? 'on' : ''} onClick={() => setChoice({ ...choice, [r.id]: 'approve' })}>
+                  <Check size={13} /> Approve
+                </button>
+                <button type="button" className={choice[r.id] === 'reject' ? 'on' : ''} onClick={() => setChoice({ ...choice, [r.id]: 'reject' })}>
+                  <X size={13} /> Reject
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <button
+        className="btn primary"
+        disabled={busy}
+        onClick={() => onDecide(requests.map((r) => ({ type: choice[r.id] ?? 'approve' })))}
+      >
+        <UserCheck size={16} /> Confirm choices
+      </button>
+    </div>
+  )
+}
+
+function BookedStep({ booking }: { booking: BookingResult }) {
+  return (
+    <div className="card approval done">
+      <h2 className="card-title"><CalendarCheck size={18} /> Your day is set</h2>
+      <p className="muted small">Nothing was purchased. Pay for anything at the venue or on its website.</p>
+      {booking.holds.length > 0 && (
+        <>
+          <h3 className="sub-title">Mock reservation holds</h3>
+          <ul className="cal-list">
+            {booking.holds.map((h) => (
+              <li key={h.code}>
+                <span><b>{fmtTime(h.time)}</b> {h.stop} · party of {h.party_size}</span>
+                <code>{h.code}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {booking.calendar_events.length > 0 ? (
+        <>
+          <h3 className="sub-title">Calendar</h3>
+          <ul className="cal-list">
+            {booking.calendar_events.map((e) => (
+              <li key={e.stop_id}>
+                <span><b>{fmtTime(e.start.slice(11, 16))}</b> {e.title}</span>
+                <a className="btn ghost sm" href={e.google_calendar_url} target="_blank" rel="noreferrer">
+                  <CalendarPlus size={14} /> Google Calendar
+                </a>
+              </li>
+            ))}
+          </ul>
+          {booking.ics_url && (
+            <a className="btn primary" href={booking.ics_url}>
+              <Download size={16} /> Download all (.ics)
+            </a>
+          )}
+        </>
+      ) : (
+        <p className="muted small">The calendar add was not approved, so nothing was added.</p>
+      )}
+    </div>
+  )
+}
+
+export default function ApprovalPanel(props: Props) {
+  const { stage, busy, requests, booking, cancelledMessage, onReview, onDecide } = props
+  if (stage === 'review') return <ReviewStep busy={busy} onReview={onReview} />
+  if (stage === 'actions') return <ActionsStep key={requests.map((r) => r.id).join()} busy={busy} requests={requests} onDecide={onDecide} />
+  if (stage === 'booked' && booking) return <BookedStep booking={booking} />
+  if (stage === 'cancelled') return <div className="card approval"><p className="muted">{cancelledMessage}</p></div>
+  return null
 }

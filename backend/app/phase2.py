@@ -1,64 +1,34 @@
 """
-========================  PHASE 2 INTEGRATION POINT  ========================
+========================  PHASE 2 INTEGRATION  ========================
 
-Phase 2 team (agent): implement `real_plan_day` and `real_replan` as async
-generators that YIELD event dicts. The frontend renders them live in the
-"Agent activity" feed. Set DAYMAKER_MOCK=0 when ready.
+Picks the real Phase 2 planner (Final Project/phase2, via phase2_real.py)
+or the mock agent (mock/mock_trips.py). Both expose the same trip session
+API and stream the same events (see API_CONTRACT.md):
 
-Event types (all are dicts with a "type" key; see API_CONTRACT.md):
-  {"type": "status",      "message": str}
-  {"type": "thought",     "message": str}                      # reasoning step
-  {"type": "tool_call",   "id": str, "tool": str, "input": dict}
-  {"type": "tool_result", "id": str, "tool": str, "output": any,
-                          "summary": str, "latency_ms": int}
-  {"type": "guardrail",   "name": str, "action": "blocked"|"passed"|"paused",
-                          "message": str}
-  {"type": "itinerary",   "itinerary": Itinerary.model_dump()}  # REQUIRED once
-  {"type": "done",        "stats": {...}, "trace_url": str (optional LangSmith link)}
-  {"type": "error",       "message": str}
+  start(trip_id, prefs)              -> plan, then pause for review
+  review(trip_id, action, feedback)  -> approve / revise / cancel
+  decide(trip_id, decisions)         -> approve / reject each pending action
+  replan(trip_id, trigger)           -> rain / running late / closed / custom
 
-LangGraph sketch:
-    async for ev in graph.astream_events({"prefs": prefs.model_dump()}, version="v2"):
-        if ev["event"] == "on_tool_start":
-            yield {"type": "tool_call", "id": ev["run_id"], "tool": ev["name"],
-                   "input": ev["data"].get("input", {})}
-        elif ev["event"] == "on_tool_end":
-            yield {"type": "tool_result", "id": ev["run_id"], "tool": ev["name"],
-                   "output": str(ev["data"].get("output"))[:500],
-                   "summary": str(ev["data"].get("output"))[:120]}
-    yield {"type": "itinerary", "itinerary": final_itinerary.model_dump()}
-    yield {"type": "done", "stats": {...}}
-
-Remember: route every tool call through guardrails.check_tool_call() and
-never give the agent a tool that writes to the calendar before approval.
-=============================================================================
+Switch: DAYMAKER_PHASE2_MOCK=1 uses the mock (no Ollama needed).
+Default is the real planner.
+=======================================================================
 """
 from __future__ import annotations
 
 import os
-from typing import AsyncIterator
 
-from .mock.mock_phase2 import mock_plan_day, mock_replan
-from .schemas import ReplanRequest, TripPreferences
+from . import phase2_real
+from .mock import mock_trips
 
-USE_MOCK = os.getenv("DAYMAKER_MOCK", "1") == "1"
+USE_MOCK = os.getenv("DAYMAKER_PHASE2_MOCK", "0") == "1"
 
-
-async def real_plan_day(prefs: TripPreferences) -> AsyncIterator[dict]:
-    # TODO(Phase 2): run the agent and yield events.
-    raise NotImplementedError("Phase 2 agent not wired up yet")
-    yield {}  # pragma: no cover  (makes this an async generator)
+engine = mock_trips if USE_MOCK else phase2_real
 
 
-async def real_replan(req: ReplanRequest) -> AsyncIterator[dict]:
-    # TODO(Phase 2): re-run the agent with req.trigger + req.itinerary as context.
-    raise NotImplementedError("Phase 2 replan not wired up yet")
-    yield {}  # pragma: no cover
+def has_trip(trip_id: str) -> bool:
+    return trip_id in engine.TRIPS
 
 
-def plan_day(prefs: TripPreferences) -> AsyncIterator[dict]:
-    return mock_plan_day(prefs) if USE_MOCK else real_plan_day(prefs)
-
-
-def replan(req: ReplanRequest) -> AsyncIterator[dict]:
-    return mock_replan(req) if USE_MOCK else real_replan(req)
+def stage(trip_id: str) -> str:
+    return engine.TRIPS[trip_id].get("stage", "")
